@@ -132,6 +132,14 @@ tr.table-more td{text-align:center;color:var(--mut);font-size:11.5px;white-space
 .pick-more{display:block;width:100%;border:0;border-top:1px solid #f1f4fb;background:#fbfcff;color:var(--pri);font-size:12px;font-weight:700;padding:11px;cursor:pointer}
 .tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 14px;scrollbar-width:none}
 .tabs::-webkit-scrollbar,.chips::-webkit-scrollbar{display:none}
+.bdo-card{padding:14px;margin-bottom:16px}
+.bdo-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:11px}
+.bdo-card-head h2{font-size:16px;font-weight:800;margin:0;letter-spacing:-.015em}
+.bdo-card-head .hint{margin-top:3px}
+.tabs.bdo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;overflow:visible;padding:0}
+.bdo-grid .tab{width:100%;justify-content:space-between;text-align:left;border-radius:12px;padding:10px 12px;animation:none;align-items:flex-start}
+.bdo-grid .tab span{min-width:0;line-height:1.25;overflow-wrap:anywhere}
+.bdo-grid .tab small{flex:none;margin-top:1px}
 .tab{flex:none;display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:#fff;color:var(--ink2);border-radius:999px;padding:9px 14px;font-size:12.5px;font-weight:700;box-shadow:var(--shadow-sm);transition:transform .18s,border-color .18s,box-shadow .18s,background .18s;animation:cardIn .35s both}
 .tab:hover{transform:translateY(-1px);border-color:#c9d5f5}
 .tab small{font-size:10.5px;font-weight:800;color:var(--mut);background:#f0f3fb;border-radius:999px;padding:2px 7px;transition:.18s}
@@ -276,7 +284,8 @@ main{padding:16px 12px calc(38px + env(safe-area-inset-bottom,0px))}
 .item-head{flex-wrap:wrap}
 .btn-wa{width:100%;margin-top:2px;min-height:40px}
 .item-phone{font-size:15px}
-.tabs{margin-right:-12px;padding-right:12px}
+.tabs.bdo-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.bdo-card{padding:12px}
 .list-head{margin:16px 0 8px}
 .pick-tools{flex-wrap:wrap}
 .pick-tools .search-wrap{flex:1 1 100%}
@@ -310,6 +319,17 @@ main{padding:16px 12px calc(38px + env(safe-area-inset-bottom,0px))}
 </div>
 <div class="hero-stat" aria-label="Total kontak"><span id="heroTotal">0</span><small>kontak</small></div>
 </div>
+
+<section class="card bdo-card" id="bdoCard" aria-labelledby="bdoTitle" hidden>
+<div class="bdo-card-head">
+<div>
+<h2 id="bdoTitle">Pembagian per BDO</h2>
+<p class="hint">Klik nama BDO untuk melihat kontak yang dipegangnya.</p>
+</div>
+<span class="chip-soft" id="bdoSummary"></span>
+</div>
+<div class="tabs bdo-grid" id="tabs" role="tablist" aria-label="Pilih BDO"></div>
+</section>
 
 <section class="card import-card" id="importCard" aria-labelledby="importTitle" hidden>
 <div class="card-head">
@@ -405,8 +425,6 @@ main{padding:16px 12px calc(38px + env(safe-area-inset-bottom,0px))}
 <div class="maint-report" id="capReport" role="status" hidden></div>
 </details>
 </section>
-
-<div class="tabs" id="tabs" role="tablist" aria-label="Pilih BDO"></div>
 
 <section class="card bar" aria-label="Cari dan filter kontak">
 <div class="prog-row">
@@ -537,7 +555,7 @@ function canPipe(d){
  return ROLE==='BDO'&&!!(MY_USER&&String(d.u||'').toLowerCase()===MY_USER);
 }
 function bdoName(d){
- return MY_NAME||(d&&d.n)||MY_USER||'';
+ return (d&&d.n)||MY_NAME||MY_USER||'';
 }
 function paintStatus(card,select,key){
  card.classList.remove('done','hold','neg','piped');
@@ -596,6 +614,7 @@ async function rpc(fn,...args){
  return payload.result;
 }
 function showSkeleton(){
+ $('bdoCard').hidden=true;
  $('tabs').replaceChildren();
  $('chips').replaceChildren();
  $('contactHeading').textContent='Memuat kontak';
@@ -615,6 +634,7 @@ function showAuth(msg,label){
  $('importCard').hidden=true;
  $('phoneCard').hidden=true;
  $('maintCard').hidden=true;
+ $('bdoCard').hidden=true;
  $('tabs').replaceChildren();
  $('chips').replaceChildren();
  $('contactHeading').textContent='Daftar kontak';
@@ -631,6 +651,7 @@ function showAuth(msg,label){
 }
 function showError(msg){
  $('tabs').replaceChildren();
+ $('bdoCard').hidden=true;
  $('chips').replaceChildren();
  $('contactHeading').textContent='Daftar kontak';
  $('listCount').textContent='';
@@ -679,6 +700,7 @@ async function loadDatabase(){
   $('importCard').hidden=!isManager;
   $('phoneCard').hidden=false;
   $('maintCard').hidden=!ROOT;
+  $('bdoCard').hidden=false;
   $('roleBadge').hidden=false;
   $('roleBadge').textContent=isManager?'Manager':(ROLE||'BDO');
   animateNumber($('heroTotal'),TOTAL);
@@ -687,17 +709,31 @@ async function loadDatabase(){
   showError(String((e&&e.message)||e));
  }
 }
+function revealList(){
+ const head=$('contactHeading');
+ const rect=head.getBoundingClientRect();
+ if(rect.top<60||rect.top>window.innerHeight*0.55){
+  head.scrollIntoView({behavior:'smooth',block:'start'});
+ }
+}
 function tabs(){
  const wrap=$('tabs');
  wrap.replaceChildren();
+ const total=DATA.reduce((n,d)=>n+d.r.length,0);
+ const summary=$('bdoSummary');
+ if(summary)summary.textContent=DATA.length+' BDO · '+formatNum(total)+' kontak';
  DATA.forEach((d,i)=>{
   const b=el('button','tab');
   b.type='button';
   b.setAttribute('role','tab');
   b.setAttribute('aria-selected',String(i===cur));
   b.setAttribute('aria-label','Kontak '+d.n+', '+d.r.length+' calon nasabah');
+  b.title=d.n+' · '+d.r.length+' kontak';
   b.append(el('span',null,d.n),el('small',null,String(d.r.length)));
-  b.onclick=()=>{if(cur===i)return;cur=i;job='Semua';PAGE=60;allowItemAnim=true;render();};
+  b.onclick=()=>{
+   if(cur!==i){cur=i;job='Semua';PAGE=60;allowItemAnim=true;render();}
+   revealList();
+  };
   wrap.appendChild(b);
  });
 }
@@ -710,7 +746,7 @@ function updateProgress(d){
 }
 function render(){
  if(!DATA.length||!DATA.some(d=>d.r.length>0)){
-  $('tabs').replaceChildren();
+  if(DATA.length)tabs();
   $('chips').replaceChildren();
   $('contactHeading').textContent='Daftar kontak';
   $('listCount').textContent='';
@@ -777,7 +813,8 @@ function render(){
   if(jobText)line.appendChild(el('span','tag',jobText));
   if(key==='pipeline')line.appendChild(el('span','tag pipe-tag','Pipeline'));
   const phoneLine=el('div','item-phone',fmt(phone));
-  const meta=el('div','item-meta','No. '+(seq||'-'));
+  const isManager=ROLE==='BM'||ROLE==='DM';
+  const meta=el('div','item-meta','No. '+(seq||'-')+(isManager&&d.n?' · '+d.n:''));
   copy.append(line,phoneLine,meta);
   const actions=el('div','item-actions');
   actions.hidden=true;
