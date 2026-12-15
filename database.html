@@ -423,7 +423,7 @@ main{padding:16px 12px calc(38px + env(safe-area-inset-bottom,0px))}
 <button class="btn-quiet" type="button" id="exportCsv">Ekspor CSV</button>
 <button class="btn-quiet" type="button" id="exportXlsx">Ekspor Excel</button>
 </div>
-<details><summary>Ubah pesan pembuka WhatsApp</summary><textarea id="tpl" aria-label="Pesan pembuka WhatsApp"></textarea><p class="hint tpl-hint">Dikirim atas nama <b id="tplName">BDO Anda</b> · gunakan <b>{bdo}</b> untuk nama Anda dan <b>{nama}</b> untuk nama kontak.</p></details>
+<details><summary>Ubah pesan pembuka WhatsApp</summary><textarea id="tpl" aria-label="Pesan pembuka WhatsApp"></textarea><p class="hint tpl-hint">Dikirim atas nama <b id="tplName">BDO Anda</b> · gunakan <b>{bdo}</b> untuk nama Anda, <b>{nama}</b> untuk nama kontak, dan <b>{salam}</b> untuk sapaan otomatis (pagi/siang/sore/malam).</p></details>
 </section>
 
 <div class="list-head"><h2 class="section-title" id="contactHeading">Daftar kontak</h2><span class="chip-soft" id="listCount"></span></div>
@@ -457,7 +457,8 @@ const JOB_LABELS={
  'pengusaha':'Pengusaha'
 };
 const DEF_OLD='Halo, selamat siang. Saya {bdo} dari TPFX. Boleh minta waktu sebentar untuk memperkenalkan peluang investasi dari kami?';
-const DEF='Halo {nama}, selamat siang. Saya {bdo} dari TPFX. Boleh minta waktu sebentar untuk memperkenalkan peluang investasi dari kami?';
+const DEF_PREV='Halo {nama}, selamat siang. Saya {bdo} dari TPFX. Boleh minta waktu sebentar untuk memperkenalkan peluang investasi dari kami?';
+const DEF='Selamat {salam}, saya {bdo}, dari perusahaan TPFX.';
 const API='https://script.google.com/macros/s/AKfycbwCiMQjyvd_GHqc-TOzofoDEcpOj_-_uxs2ciX4wZG7VuG3hoZlInRuyO3cmPxSWS6F/exec';
 const K='tpfx-v1';
 const MAX_ROWS=5000,MAX_BYTES=5*1024*1024;
@@ -474,7 +475,7 @@ let IMPORT={records:[],invalid:0,duplicate:0,total:0,fileName:'',fileSize:0,grou
 try{mem=JSON.parse(localStorage.getItem(K)||'{}')}catch(e){}
 if(!mem||typeof mem!=='object')mem={};
 mem.s=mem.s&&typeof mem.s==='object'?mem.s:{};
-if(!mem.tpl||mem.tpl===DEF_OLD)mem.tpl=DEF;
+if(!mem.tpl||mem.tpl===DEF_OLD||mem.tpl===DEF_PREV)mem.tpl=DEF;
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(mem))}catch(e){}};
 Object.keys(mem.s).forEach(phone=>{
  const value=mem.s[phone];
@@ -491,8 +492,16 @@ function fmt(n){
  if(value.length<6)return String(n||'');
  return '+'+value.slice(0,2)+' '+value.slice(2,5)+'-'+value.slice(5,9)+'-'+value.slice(9);
 }
+function greeting(){
+ const hour=new Date().getHours();
+ if(hour>=4&&hour<11)return 'pagi';
+ if(hour>=11&&hour<15)return 'siang';
+ if(hour>=15&&hour<18)return 'sore';
+ return 'malam';
+}
 function waHref(phone,bdo,contact){
  const text=String(mem.tpl||DEF)
+  .replace(/\{salam\}/gi,greeting())
   .replace(/\{bdo\}/g,String(bdo||''))
   .replace(/\{nama\}/g,String(contact||'').trim()||'Bapak/Ibu');
  return 'https://wa.me/'+digits(phone)+'?text='+encodeURIComponent(text);
