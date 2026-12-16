@@ -9406,6 +9406,94 @@ locRefreshCard();
 }
 }
 
+let LOC_GATE=null;
+let LOC_GATE_OK=null;
+
+async function locGateCheck(){
+if(isManagerRole()||!TOK)return true;
+try{
+const r=await rpc('myLocationStatus',TOK);
+if(TOK==null)return false;
+if(r&&r.err=='AUTH')return false;
+if(r&&r.ok&&r.hasLocation&&r.sharing){
+LOC_GATE_OK={ts:Number(r.ts)||Date.now()};
+return true;
+}
+if(r&&r.ok&&r.hasLocation&&!r.sharing){
+try{
+const key='tpfx-loc-gate-notice-'+String(USER||'').toLowerCase();
+if(localStorage.getItem(key)!='1'){
+alert('Anda sebelumnya berhenti membagikan lokasi.\n\nPosisi terakhir Anda masih tercatat oleh BM/DM. Sistem memerlukan lokasi aktif agar dapat mengakses aplikasi.\n\nKlik OK untuk membagikan lokasi kembali.');
+localStorage.setItem(key,'1');
+}
+}catch(e){
+alert('Anda sebelumnya berhenti membagikan lokasi. Klik OK untuk membagikan lokasi kembali dan mengakses aplikasi.');
+}
+LOC_GATE_OK=null;
+return false;
+}
+LOC_GATE_OK=null;
+return false;
+}catch(e){
+if(!LOC_GATE_OK)return false;
+return true;
+}
+}
+
+function locGateHTML(){
+if(isManagerRole())return '';
+const lat=Number(LOC_LAST?.lat);
+const lng=Number(LOC_LAST?.lng);
+const on=LOC_STATE=='on';
+const hasPos=on&&Number.isFinite(lat)&&Number.isFinite(lng);
+const sending=hasPos&&LOC_SENT&&Date.now()-LOC_SENT.ts<30000;
+return `<div class="loc-gate">
+<div class="card loc-gate-card">
+<h2>${chatIcon('pin')} Izinkan lokasi</h2>
+<p class="mut" style="margin-top:8px">Aplikasi wajib mengetahui lokasi kerja Anda agar dapat diakses. Izinkan akses lokasi di browser lalu klik <b>Bagikan lokasi</b>. Posisi hanya diperbarui saat aplikasi terbuka.</p>
+<p class="mut" style="margin-top:8px">Status: <b>${sending?'Sedang mengirim…':hasPos?'GPS dapat dibaca, kirim posisi…':LOC_STATE=='searching'?'Mencari GPS…':LOC_STATE=='error'?(LOC_ERROR||'Izin lokasi ditolak'):'Belum diizinkan'}</b></p>
+${LOC_ERROR&&!hasPos?`<p class="mut" style="margin-top:8px">${esc(LOC_ERROR)}</p>`:''}
+<div class="row" style="gap:8px;margin-top:12px">
+<button type="button" class="btn" onclick="locGateStart()">Bagikan lokasi</button>
+<button type="button" class="btn sec" onclick="locGateRefresh()">Coba lagi</button>
+</div>
+<p class="mut" style="margin-top:10px">Jika izin lokasi ditolak, buka setelan browser → Izin situs → Lokasi → Izinkan untuk situs ini.</p>
+</div>
+</div>`;
+}
+
+async function locGateStart(){
+if(isManagerRole())return;
+try{localStorage.setItem(locShareKey(),'1');}catch(e){}
+locStart();
+for(let i=0;i<30;i++){
+await new Promise(r=>setTimeout(r,500));
+if(!locWanted())break;
+if(isManagerRole())break;
+if(LOC_SENT&&Date.now()-LOC_SENT.ts<15000){
+const ok=await locGateCheck();
+if(ok){LOC_GATE=null;render();return;}
+}
+try{
+const r=await rpc('myLocationStatus',TOK);
+if(r&&r.ok&&r.hasLocation&&r.sharing){
+LOC_GATE=null;
+LOC_GATE_OK={ts:Number(r.ts)||Date.now()};
+render();
+return;
+}
+}catch(e){}
+}
+if(LOC_SENT){
+const ok=await locGateCheck();
+if(ok){LOC_GATE=null;render();}
+}
+}
+
+function locGateRefresh(){
+locGateStart();
+}
+
 function locSync(){
 if(isManagerRole()){locStop(false);return;}
 if(TOK&&locWanted()&&LOC_WATCH===null)locStart();

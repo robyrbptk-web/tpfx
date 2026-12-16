@@ -1276,6 +1276,31 @@ function clearLocation(t) {
   return { ok: 1 };
 }
 
+function myLocationStatus(t) {
+  const ctx = callerContext_(t);
+  if (!ctx) return { err: 'AUTH' };
+  
+  const sheet = locations_();
+  const values = sheet.getDataRange().getValues();
+  const key = String(ctx.username).toLowerCase();
+  
+  for (let i = values.length - 1; i >= 1; i--) {
+    if (String(values[i][0] || '').toLowerCase() != key) continue;
+    const ts = Number(values[i][6]) || 0;
+    const sharing = String(values[i][7] || '').toUpperCase();
+    return {
+      ok: 1,
+      hasLocation: true,
+      sharing: sharing == 'Y',
+      ts: ts,
+      lat: Number(values[i][2]),
+      lng: Number(values[i][3])
+    };
+  }
+  
+  return { ok: 1, hasLocation: false, sharing: false, ts: 0 };
+}
+
 function teamLocations(t) {
   const ctx = callerContext_(t);
   if (!ctx) return { err: 'AUTH' };
