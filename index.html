@@ -3887,8 +3887,11 @@ document.body.classList.remove('booting');
 
 initPush();
 loadStories();
+(async function boot(){
+await locGateCheck();
 locSync();
 setTimeout(()=>openChatFromUrl(location.href),450);
+})();
 
 if(manager){
 const bootToken=TOK;
