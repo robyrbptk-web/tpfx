@@ -4315,7 +4315,44 @@ setTimeout(()=>e.remove(),340);
 // WHATSAPP
 // ============================================================
 
-const wa=p=>{
+// Template pembuka WhatsApp dipakai bersama dengan database.html lewat
+// localStorage `tpfx-v1`, jadi perubahan template di halaman database ikut
+// terpakai di sini. Salam mengikuti jam perangkat dan {bdo} diisi nama sendiri.
+const WA_TPL_KEY='tpfx-v1';
+
+const WA_TPL_OLD=[
+'Halo, selamat siang. Saya {bdo} dari TPFX. Boleh minta waktu sebentar untuk memperkenalkan peluang investasi dari kami?',
+'Halo {nama}, selamat siang. Saya {bdo} dari TPFX. Boleh minta waktu sebentar untuk memperkenalkan peluang investasi dari kami?',
+'Selamat {salam}, saya {bdo}, dari perusahaan TPFX.'
+];
+
+const WA_TPL='Halo {salam}, salam kenal. Saya {bdo} dari TPFX.\n\n'+
+'Izin berbagi informasi ringan. Saat ini banyak orang mulai mempelajari cara memanfaatkan pergerakan harga emas global secara online—lebih praktis dan fleksibel tanpa perlu simpan fisik.\n\n'+
+'Di TPFX, kami rutin mengadakan sesi pengenalan dasar dan berbagi analisa pasar untuk pemula. Jika Kakak/Bapak/Ibu tertarik melihat jadwal atau info singkatnya, cukup balas pesan ini ya. Terima kasih atas waktunya.';
+
+function waSalam(){
+const h=new Date().getHours();
+return h>=4&&h<11?'pagi':h>=11&&h<15?'siang':h>=15&&h<18?'sore':'malam';
+}
+
+function waTemplate(){
+let tpl='';
+try{
+const mem=JSON.parse(localStorage.getItem(WA_TPL_KEY)||'{}');
+tpl=mem&&typeof mem.tpl==='string'?mem.tpl:'';
+}catch(e){}
+if(!tpl||WA_TPL_OLD.indexOf(tpl)>=0)tpl=WA_TPL;
+return tpl;
+}
+
+function waText(contact,bdo){
+return waTemplate()
+.replace(/\{salam\}/gi,waSalam())
+.replace(/\{bdo\}/g,String(bdo||S.name||USER||'BDO'))
+.replace(/\{nama\}/g,String(contact||'').trim()||'Bapak/Ibu');
+}
+
+const wa=(p,opts)=>{
 
 p=
 String(p)
@@ -4331,7 +4368,9 @@ p.slice(1);
 
 }
 
-return'https://wa.me/'+p;
+return'https://wa.me/'+p+'?text='+encodeURIComponent(
+waText(opts&&opts.nama,opts&&opts.bdo)
+);
 
 };
 
@@ -4351,7 +4390,7 @@ true
 );
 
 window.open(
-wa(l.phone),
+wa(l.phone,{nama:l.name}),
 '_blank'
 );
 
@@ -8450,7 +8489,7 @@ ${CALL.video?`<button type="button" class="call-btn${CALL.cameraOn?'':' on'}" on
 controls=`
 <div class="call-actions">
 <button type="button" class="btn big" onclick="startCall('${esc(CALL.peer)}',${CALL.video?'true':'false'})">Hubungi lagi</button>
-${waNumber?`<a class="btn sec" href="${esc(wa(waNumber))}" target="_blank" rel="noopener">Buka WhatsApp</a>`:''}
+${waNumber?`<a class="btn sec" href="${esc(wa(waNumber,{nama:name}))}" target="_blank" rel="noopener">Buka WhatsApp</a>`:''}
 <button type="button" class="btn sec" onclick="callReset()">Tutup</button>
 </div>`;
 }
@@ -9648,7 +9687,7 @@ return`
 ${l.notes?`<div class="note">“${esc(l.notes)}”</div>`:''}
 </div>
 <div class="row" style="margin-top:10px">
-${phone?`<a class="btn wa" href="${esc(wa(phone))}" target="_blank" rel="noopener noreferrer">WhatsApp</a>`:'<span class="mut">Nomor WhatsApp tidak tersedia</span>'}
+${phone?`<a class="btn wa" href="${esc(wa(phone,{nama:l.name,bdo:l.owner||S.name}))}" target="_blank" rel="noopener noreferrer">WhatsApp</a>`:'<span class="mut">Nomor WhatsApp tidak tersedia</span>'}
 </div>
 </div>`;
 
@@ -12160,7 +12199,7 @@ l.notes
 <div class="row dm-lead-actions">
 ${
 hasWhatsAppNumber
-?`<a class="dm-whatsapp-cta" href="${esc(wa(phone))}" target="_blank" rel="noopener noreferrer" aria-label="Chat WhatsApp dengan ${esc(l.name||'lead')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20l1.2-4.6a8.5 8.5 0 1 1 16.3-3.9Z"/><path d="M8.8 8.5c.2-.5.5-.5.8-.5h.4c.2 0 .4 0 .5.4l.7 1.7c.1.2.1.4-.1.6l-.5.6c-.2.2-.2.4 0 .7.5.9 1.2 1.5 2.1 2 .2.1.4.1.6-.1l.7-.8c.2-.2.4-.2.6-.1l1.6.8c.3.1.4.3.4.5 0 .3-.2 1.1-.7 1.5-.5.5-1.1.7-1.8.6-1.2-.2-2.7-.9-4.1-2.2-1.2-1.1-2-2.5-2.2-3.5-.2-.8.1-1.6.6-2.2.2-.2.3-.4.4-.5Z"/></svg><span>Chat WhatsApp</span><span aria-hidden="true">↗</span></a>`
+?`<a class="dm-whatsapp-cta" href="${esc(wa(phone,{nama:l.name,bdo:l.owner||S.name}))}" target="_blank" rel="noopener noreferrer" aria-label="Chat WhatsApp dengan ${esc(l.name||'lead')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20l1.2-4.6a8.5 8.5 0 1 1 16.3-3.9Z"/><path d="M8.8 8.5c.2-.5.5-.5.8-.5h.4c.2 0 .4 0 .5.4l.7 1.7c.1.2.1.4-.1.6l-.5.6c-.2.2-.2.4 0 .7.5.9 1.2 1.5 2.1 2 .2.1.4.1.6-.1l.7-.8c.2-.2.4-.2.6-.1l1.6.8c.3.1.4.3.4.5 0 .3-.2 1.1-.7 1.5-.5.5-1.1.7-1.8.6-1.2-.2-2.7-.9-4.1-2.2-1.2-1.1-2-2.5-2.2-3.5-.2-.8.1-1.6.6-2.2.2-.2.3-.4.4-.5Z"/></svg><span>Chat WhatsApp</span><span aria-hidden="true">↗</span></a>`
 :
 '<span class="mut">Nomor WhatsApp tidak tersedia</span>'
 }
