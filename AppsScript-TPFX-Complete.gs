@@ -68,6 +68,17 @@ function isRootManager_(username) {
     .filter(Boolean).indexOf(key) >= 0;
 }
 
+// Kepala Cabang memakai menu manager yang sama dengan BM/DM, tetapi melihat
+// seluruh tim (seperti owner) alih-alih hanya timnya sendiri.
+function isKepalaCabang_(username) {
+  const row = findUser_(username);
+  return !!row && String(row[4] || '').toUpperCase() == 'KEPALA_CABANG';
+}
+
+function isRootOrKepalaCabang_(username) {
+  return isRootManager_(username) || isKepalaCabang_(username);
+}
+
 function canManageAccount_(account, targetRow) {
   if (!account || !targetRow) return false;
   if (isRootManager_(account[0])) return true;
@@ -124,13 +135,16 @@ function callerContext_(t) {
   if (!username) return null;
   const account = findUser_(username);
   if (!account) return null;
+  const root = isRootManager_(account[0]);
+  const kepala = String(account[4] || '').toUpperCase() == 'KEPALA_CABANG';
   return {
     username: String(account[0]),
     account: account,
     role: String(account[4] || 'BDO').toUpperCase(),
     team: teamOfRow_(account),
     teamKey: teamKey_(teamOfRow_(account)),
-    root: isRootManager_(account[0])
+    root: root,
+    rootOrKepala: root || kepala
   };
 }
 
@@ -621,7 +635,7 @@ function ensureManager_(username, password, nama, role) {
 // API
 // ============================================================
 
-const API_VERSION = '2026-11-01-story-views';
+const API_VERSION = '2026-11-03-kepala-cabang';
 
 function doGet() {
   return out_({
@@ -654,6 +668,9 @@ function api_() {
     createUser: createUser,
     resetBDOPassword: resetBDOPassword,
     updateBDOTarget: updateBDOTarget,
+    shareLocation: shareLocation,
+    clearLocation: clearLocation,
+    teamLocations: teamLocations,
     updateProfile: updateProfile,
     updateProfilePhoto: updateProfilePhoto,
     deleteUser: deleteUser,
@@ -1118,8 +1135,9 @@ function dashboardDM(t) {
   if (!u) return { err: 1 };
 
   const callerRole = role_(t);
+  const rootOrKepala = isRootOrKepalaCabang_(u);
 
-  if (callerRole != 'DM' && callerRole != 'BM') {
+  if (callerRole != 'DM' && callerRole != 'BM' && !rootOrKepala) {
     return { err: 1 };
   }
 
@@ -1149,7 +1167,7 @@ function dashboardDM(t) {
     .filter(r =>
       String(r[3]).toUpperCase() == 'Y' &&
       !['BM', 'DM'].includes(String(r[4]).toUpperCase()) &&
-      accountInTeam_(r, team)
+      (rootOrKepala || accountInTeam_(r, team))
     )
     .map(r => {
 
@@ -1187,6 +1205,127 @@ function dashboardDM(t) {
 
 
 // ============================================================
+// LOKASI KERJA BDO
+// ============================================================
+// Satu baris per akun: posisi terakhir yang dibagikan sendiri oleh BDO.
+// BM/DM hanya dapat membaca posisi anggota timnya.
+
+const LOCATION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const LOCATION_FRESH_MS = 15 * 60 * 1000;
+
+function locations_() {
+  return sheetEnsure_('Locations', [
+    'username', 'nama', 'lat', 'lng', 'accuracy', 'address', 'ts'
+  ]);
+}
+
+function locationNumber_(value, min, max) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return n;
+}
+
+function shareLocation(t, lat, lng, accuracy, address) {
+  const ctx = callerContext_(t);
+  if (!ctx) return { err: 'AUTH' };
+
+  const la = locationNumber_(lat, -90, 90);
+  const lo = locationNumber_(lng, -180, 180);
+  if (la === null || lo === null) return { err: 'Koordinat lokasi tidak valid' };
+
+  const acc = locationNumber_(accuracy, 0, 100000);
+  const row = [
+    ctx.username,
+    String(ctx.account[2] || ctx.username),
+    la,
+    lo,
+    acc === null ? '' : Math.round(acc),
+    String(address || '').trim().slice(0, 180),
+    Date.now()
+  ];
+
+  const sheet = locations_();
+  const values = sheet.getDataRange().getValues();
+  const key = String(ctx.username).toLowerCase();
+
+  for (let i = values.length - 1; i >= 1; i--) {
+    if (String(values[i][0] || '').toLowerCase() != key) continue;
+    sheet.getRange(i + 1, 1, 1, 7).setValues([row]);
+    return { ok: 1, ts: row[6] };
+  }
+
+  sheet.appendRow(row);
+  return { ok: 1, ts: row[6] };
+}
+
+function clearLocation(t) {
+  const ctx = callerContext_(t);
+  if (!ctx) return { err: 'AUTH' };
+
+  const sheet = locations_();
+  const values = sheet.getDataRange().getValues();
+  const key = String(ctx.username).toLowerCase();
+
+  for (let i = values.length - 1; i >= 1; i--) {
+    if (String(values[i][0] || '').toLowerCase() != key) continue;
+    sheet.deleteRow(i + 1);
+  }
+
+  return { ok: 1 };
+}
+
+function teamLocations(t) {
+  const ctx = callerContext_(t);
+  if (!ctx) return { err: 'AUTH' };
+  if (ctx.role != 'BM' && ctx.role != 'DM' && !ctx.rootOrKepala) {
+    return { err: 'Hanya BM/DM/Kepala Cabang yang dapat melacak lokasi tim' };
+  }
+
+  const now = Date.now();
+  const stored = {};
+  locations_().getDataRange().getValues().slice(1).forEach(r => {
+    const key = String(r[0] || '').toLowerCase();
+    const ts = Number(r[6]) || 0;
+    if (!key || ts < now - LOCATION_MAX_AGE_MS) return;
+    stored[key] = {
+      lat: Number(r[2]),
+      lng: Number(r[3]),
+      accuracy: Number(r[4]) || 0,
+      address: String(r[5] || ''),
+      ts: ts
+    };
+  });
+
+  const rows = users_()
+    .getDataRange()
+    .getValues()
+    .slice(1)
+    .filter(r =>
+      String(r[3]).toUpperCase() == 'Y' &&
+      ['BM', 'DM'].indexOf(String(r[4]).toUpperCase()) < 0 &&
+      (ctx.rootOrKepala || accountInTeam_(r, ctx.team))
+    )
+    .map(r => {
+      const loc = stored[String(r[0] || '').toLowerCase()] || null;
+      return {
+        user: r[0],
+        nama: String(r[2] || r[0]),
+        team: teamOfRow_(r),
+        photoUrl: String(r[5] || ''),
+        lat: loc ? loc.lat : null,
+        lng: loc ? loc.lng : null,
+        accuracy: loc ? loc.accuracy : 0,
+        address: loc ? loc.address : '',
+        ts: loc ? loc.ts : 0,
+        fresh: !!loc && now - loc.ts <= LOCATION_FRESH_MS
+      };
+    });
+
+  return { rows: rows, ts: now };
+}
+
+
+// ============================================================
 // LIST USERS
 // ============================================================
 
@@ -1194,7 +1333,7 @@ function listUsers(t) {
 
   const ctx = callerContext_(t);
 
-  if (!ctx || (ctx.role != 'BM' && ctx.role != 'DM')) {
+  if (!ctx || (ctx.role != 'BM' && ctx.role != 'DM' && !ctx.rootOrKepala)) {
     return { err: 1 };
   }
 
@@ -1204,7 +1343,7 @@ function listUsers(t) {
     .slice(1)
     .filter(x =>
       String(x[3]).toUpperCase() == 'Y' &&
-      (ctx.root || accountInTeam_(x, ctx.team))
+      (ctx.rootOrKepala || accountInTeam_(x, ctx.team))
     )
     .map(x => ({
       username: String(x[0]),
@@ -1226,7 +1365,7 @@ function createUser(t, username, password, nama, role, team) {
 
   const ctx = callerContext_(t);
 
-  if (!ctx || (ctx.role != 'BM' && ctx.role != 'DM')) {
+  if (!ctx || (ctx.role != 'BM' && ctx.role != 'DM' && !ctx.rootOrKepala)) {
     return { err: 'Akses ditolak' };
   }
 
@@ -1247,11 +1386,11 @@ function createUser(t, username, password, nama, role, team) {
     return { err: 'Password minimal 6 karakter' };
   }
 
-  if (!['BM', 'DM', 'BDO', 'SALES'].includes(role)) {
+  if (!['BM', 'DM', 'BDO', 'SALES', 'KEPALA_CABANG'].includes(role)) {
     return { err: 'Role tidak valid' };
   }
 
-  const teamName = ctx.root
+  const teamName = ctx.rootOrKepala
     ? normalizeTeamName_(team, ctx.team)
     : ctx.team;
 
@@ -1260,7 +1399,7 @@ function createUser(t, username, password, nama, role, team) {
   }
 
   // Manager tim hanya boleh membuat akun di timnya sendiri, termasuk BM/DM.
-  if (!ctx.root && teamKey_(teamName) != ctx.teamKey) {
+  if (!ctx.rootOrKepala && teamKey_(teamName) != ctx.teamKey) {
     return { err: 'Anda hanya dapat membuat akun untuk tim sendiri' };
   }
 
@@ -1319,8 +1458,9 @@ function resetBDOPassword(t, username, newPassword) {
   if (!caller) return { err: 'AUTH' };
 
   const callerRole = role_(t);
+  const rootOrKepala = isRootOrKepalaCabang_(caller);
 
-  if (callerRole != 'BM' && callerRole != 'DM') {
+  if (callerRole != 'BM' && callerRole != 'DM' && !rootOrKepala) {
     return { err: 'Akses ditolak' };
   }
 
@@ -1344,7 +1484,7 @@ function resetBDOPassword(t, username, newPassword) {
       return { err: 'Akun BDO tidak ditemukan atau tidak aktif' };
     }
 
-    if (!canManageAccount_(findUser_(caller), target)) {
+    if (!rootOrKepala && !canManageAccount_(findUser_(caller), target)) {
       return { err: 'Akun ini bukan anggota tim Anda' };
     }
 
@@ -1383,8 +1523,9 @@ function updateBDOTarget(t, username, targetValue) {
   if (!caller) return { err: 'AUTH' };
 
   const callerRole = role_(t);
+  const rootOrKepala = isRootOrKepalaCabang_(caller);
 
-  if (callerRole != 'BM' && callerRole != 'DM') {
+  if (callerRole != 'BM' && callerRole != 'DM' && !rootOrKepala) {
     return { err: 'Akses ditolak' };
   }
 
@@ -1409,7 +1550,7 @@ function updateBDOTarget(t, username, targetValue) {
       return { err: 'Akun BDO tidak ditemukan atau tidak aktif' };
     }
 
-    if (!canManageAccount_(findUser_(caller), account)) {
+    if (!rootOrKepala && !canManageAccount_(findUser_(caller), account)) {
       return { err: 'Akun ini bukan anggota tim Anda' };
     }
 
@@ -1441,7 +1582,7 @@ function updateProfile(t, nama) {
 
   const callerRole = role_(t);
 
-  if (callerRole != 'BM' && callerRole != 'DM') {
+  if (callerRole != 'BM' && callerRole != 'DM' && !isRootOrKepalaCabang_(username)) {
     return { err: 'Akses ditolak' };
   }
 
@@ -1512,8 +1653,9 @@ function deleteUser(t, username) {
   if (!caller) return { err: 'AUTH' };
 
   const callerRole = role_(t);
+  const rootOrKepala = isRootOrKepalaCabang_(caller);
 
-  if (callerRole != 'BM' && callerRole != 'DM') {
+  if (callerRole != 'BM' && callerRole != 'DM' && !rootOrKepala) {
     return { err: 'Akses ditolak' };
   }
 
@@ -1536,7 +1678,7 @@ function deleteUser(t, username) {
       return { err: 'Akun tidak ditemukan atau sudah dihapus' };
     }
 
-    if (!canManageAccount_(findUser_(caller), target)) {
+    if (!rootOrKepala && !canManageAccount_(findUser_(caller), target)) {
       return { err: 'Akun ini bukan anggota tim Anda' };
     }
 
@@ -1584,6 +1726,18 @@ function deleteUser(t, username) {
     // ========================================================
 
     purgeSocialData_(targetUsername);
+
+    // ========================================================
+    // HAPUS LOKASI KERJA
+    // ========================================================
+
+    const locationSheet = locations_();
+    const locationRows = locationSheet.getDataRange().getValues();
+    for (let i = locationRows.length - 1; i >= 1; i--) {
+      if (String(locationRows[i][0] || '').toLowerCase() == targetUsername) {
+        locationSheet.deleteRow(i + 1);
+      }
+    }
 
     // ========================================================
     // HAPUS OVERRIDE TARGET AKTIVITAS
@@ -2190,8 +2344,8 @@ function importContacts(t, group, rows) {
   if (!session || session.err) return { err: session.err || 'AUTH' };
 
   const role = String(session.role || '').toUpperCase();
-  if (role != 'BM' && role != 'DM') {
-    return { err: 'Impor kontak hanya untuk akun manager (BM/DM)' };
+  if (role != 'BM' && role != 'DM' && !isRootOrKepalaCabang_(session.user)) {
+    return { err: 'Impor kontak hanya untuk akun manager (BM/DM/Kepala Cabang)' };
   }
 
   return importContactRows_(session, group, rows, 5000);
@@ -2205,7 +2359,7 @@ function importPhoneContacts(t, group, rows) {
   if (!session || session.err) return { err: session.err || 'AUTH' };
 
   const role = String(session.role || '').toUpperCase();
-  if (role != 'BM' && role != 'DM' && role != 'BDO') {
+  if (role != 'BM' && role != 'DM' && role != 'BDO' && role != 'KEPALA_CABANG') {
     return { err: 'Akun ini tidak dapat mengimpor kontak' };
   }
   if (!Array.isArray(rows)) return { err: 'Tidak ada kontak untuk diimpor' };
@@ -2389,7 +2543,7 @@ function canManageContact_(session, record) {
   if (!record) return false;
   const role = String(session.role || '').toUpperCase();
   if (teamKey_(record.team) != teamKey_(session.team)) return false;
-  if (role == 'BM' || role == 'DM') return true;
+  if (role == 'BM' || role == 'DM' || role == 'KEPALA_CABANG') return true;
   return String(record.assignedTo || '').toLowerCase() ==
     String(session.user || '').toLowerCase();
 }
@@ -2669,7 +2823,8 @@ function teamLeads(t) {
   if (!caller) return { err: 'AUTH' };
 
   const callerRole = String(caller[4] || '').toUpperCase();
-  if (callerRole != 'BDO' && callerRole != 'SALES') {
+  const rootOrKepala = isRootOrKepalaCabang_(username);
+  if (callerRole != 'BDO' && callerRole != 'SALES' && !rootOrKepala) {
     return { err: 'Akses ditolak' };
   }
 
@@ -2678,7 +2833,7 @@ function teamLeads(t) {
     const role = String(r[4] || '').toUpperCase();
     if (String(r[3]).toUpperCase() == 'Y' &&
         (role == 'BDO' || role == 'SALES') &&
-        accountInTeam_(r, teamOfRow_(caller))) {
+        (rootOrKepala || accountInTeam_(r, teamOfRow_(caller)))) {
       owners[String(r[0]).toLowerCase()] = String(r[2] || r[0]);
     }
   });
@@ -2926,9 +3081,16 @@ function createPost(t, text, imageUrl) {
     lock.releaseLock();
   }
 
-  // Postingan BM/DM adalah pengumuman: kirim push ke seluruh akun aktif satu tim.
-  if (['BM', 'DM'].includes(String(account[4] || '').toUpperCase())) {
-    const recipients = teamRecipients_(teamOfRow_(account))
+  // Postingan BM/DM/Kepala Cabang adalah pengumuman: kirim push ke akun aktif.
+  // BM/DM menjangkau timnya sendiri, Kepala Cabang/owner menjangkau semua tim.
+  const accountRole = String(account[4] || '').toUpperCase();
+  const announcementAll = isRootOrKepalaCabang_(account[0]);
+  if (['BM', 'DM'].includes(accountRole) || announcementAll) {
+    const recipients = (announcementAll
+      ? users_().getDataRange().getValues().slice(1)
+          .filter(r => String(r[3]).toUpperCase() == 'Y')
+          .map(r => String(r[0] || ''))
+      : teamRecipients_(teamOfRow_(account)))
       .filter(name => name && name.toLowerCase() != String(username).toLowerCase());
     pushQuiet_(() => pushToUsers_(recipients, {
       title: String(account[2] || 'Manajemen') + ' · Pengumuman',
@@ -3014,8 +3176,9 @@ function togglePostPin(t, postId) {
   const username = user_(t);
   const account = username && findUser_(username);
   if (!account) return { err: 'AUTH' };
-  if (!['BM', 'DM'].includes(String(account[4]).toUpperCase())) {
-    return { err: 'Hanya BM/DM yang dapat menyematkan postingan' };
+  if (!['BM', 'DM'].includes(String(account[4]).toUpperCase()) &&
+      !isRootOrKepalaCabang_(account[0])) {
+    return { err: 'Hanya BM/DM/Kepala Cabang yang dapat menyematkan postingan' };
   }
   postId = String(postId || '').trim();
   if (!postInTeam_(postId, teamUserKeys_(teamOfRow_(account)))) {
@@ -3650,8 +3813,9 @@ function deleteChatGroup(t, groupId) {
     }
     const owner = String(rows[index][2] || '');
     if (owner.toLowerCase() != String(username).toLowerCase() &&
-        !['BM', 'DM'].includes(ctx.role)) {
-      return { err: 'Hanya pembuat grup atau BM/DM yang dapat menghapus grup' };
+        !['BM', 'DM'].includes(ctx.role) &&
+        !ctx.rootOrKepala) {
+      return { err: 'Hanya pembuat grup atau BM/DM/Kepala Cabang yang dapat menghapus grup' };
     }
 
     const messages = messages_();

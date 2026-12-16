@@ -368,7 +368,7 @@ main{padding:16px 12px calc(38px + env(safe-area-inset-bottom,0px))}
 </table>
 </div>
 <button class="btn-import" id="importBtn" type="button" disabled><span class="btn-label">Impor <span id="importCount">0</span> kontak</span></button>
-<p class="hint">Impor massal hanya untuk akun manager (BM/DM). BDO dapat menambahkan kontak lewat kartu "Impor dari kontak HP". Nomor duplikat dan tidak valid dilewati otomatis.</p>
+<p class="hint">Impor massal hanya untuk akun manager (BM/DM/Kepala Cabang). BDO dapat menambahkan kontak lewat kartu "Impor dari kontak HP". Nomor duplikat dan tidak valid dilewati otomatis.</p>
 </div>
 <div id="importSummary" hidden></div>
 </section>
@@ -451,6 +451,7 @@ main{padding:16px 12px calc(38px + env(safe-area-inset-bottom,0px))}
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 let DATA=[],ROLE='',TOTAL=0,MY_USER='',MY_NAME='',SERVER_STATUS=false,ROOT=false;
+function isManagerRole(){return ROLE==='BM'||ROLE==='DM'||ROLE==='KEPALA_CABANG';}
 let cur=0,job='Semua',PAGE=60,allowItemAnim=true,mem={},OVR={};
 const ST=[
  {k:'new',t:'Belum dihubungi'},
@@ -548,7 +549,7 @@ function toneOf(key){
  return statusIndex(key)>0?'done':'';
 }
 function canEdit(d){
- return ROLE==='BM'||ROLE==='DM'||
+ return isManagerRole()||
   !!(MY_USER&&String(d.u||'').toLowerCase()===MY_USER);
 }
 function canPipe(d){
@@ -692,17 +693,17 @@ async function loadDatabase(){
   SERVER_STATUS=Object.prototype.hasOwnProperty.call(result,'name');
   ROOT=!!result.root;
   OVR={};
-  if(ROLE!=='BM'&&ROLE!=='DM'){
+  if(!isManagerRole()){
    const own=DATA.findIndex(d=>String(d.u||'').toLowerCase()===MY_USER);
    if(own>=0)cur=own;
   }
-  const isManager=ROLE==='BM'||ROLE==='DM';
+  const isManager=isManagerRole();
   $('importCard').hidden=!isManager;
   $('phoneCard').hidden=false;
   $('maintCard').hidden=!ROOT;
   $('bdoCard').hidden=false;
   $('roleBadge').hidden=false;
-  $('roleBadge').textContent=isManager?'Manager':(ROLE||'BDO');
+  $('roleBadge').textContent=ROLE==='KEPALA_CABANG'?'Kepala Cabang':isManager?'Manager':(ROLE||'BDO');
   animateNumber($('heroTotal'),TOTAL);
   startDatabase();
  }catch(e){
@@ -754,7 +755,7 @@ function render(){
   $('pbText').textContent='0%';
   $('stat').textContent='0 kontak';
   const box=el('div','empty');
-  box.append(el('b',null,'Belum ada kontak'),el('p',null,ROLE==='BM'||ROLE==='DM'?'Gunakan kartu impor di atas untuk memasukkan kontak dari Excel atau CSV.':'Gunakan kartu "Impor dari kontak HP" di atas untuk memasukkan nomor dari HP Anda.'));
+  box.append(el('b',null,'Belum ada kontak'),el('p',null,isManagerRole()?'Gunakan kartu impor di atas untuk memasukkan kontak dari Excel atau CSV.':'Gunakan kartu "Impor dari kontak HP" di atas untuk memasukkan nomor dari HP Anda.'));
   $('list').replaceChildren(box);
   return;
  }
@@ -813,7 +814,7 @@ function render(){
   if(jobText)line.appendChild(el('span','tag',jobText));
   if(key==='pipeline')line.appendChild(el('span','tag pipe-tag','Pipeline'));
   const phoneLine=el('div','item-phone',fmt(phone));
-  const isManager=ROLE==='BM'||ROLE==='DM';
+  const isManager=isManagerRole();
   const meta=el('div','item-meta','No. '+(seq||'-')+(isManager&&d.n?' · '+d.n:''));
   copy.append(line,phoneLine,meta);
   const actions=el('div','item-actions');
@@ -1194,7 +1195,7 @@ function downloadCsvRows(filename,rows){
  setTimeout(()=>URL.revokeObjectURL(link.href),1500);
 }
 async function exportContacts(format){
- const manager=ROLE==='BM'||ROLE==='DM';
+ const manager=isManagerRole();
  const rows=[['BDO','No','Nama','Pekerjaan','Nomor','Status']];
  DATA.forEach(d=>{
   if(!manager&&String(d.u||'').toLowerCase()!==String(MY_USER||'').toLowerCase())return;
@@ -1361,7 +1362,7 @@ function renderSummary(result,node){
 }
 async function runImport(){
  if(IMPORT.busy)return;
- if(!(ROLE==='BM'||ROLE==='DM')){toast('Hanya akun manager yang dapat mengimpor kontak.','bad');return;}
+ if(!(isManagerRole())){toast('Hanya akun manager yang dapat mengimpor kontak.','bad');return;}
  if(!IMPORT.records.length){setImportStatus('Belum ada kontak yang siap diimpor.','bad');return;}
  if(IMPORT.records.length>MAX_ROWS){setImportStatus('Maksimal 5.000 kontak per impor.','bad');return;}
  const token=localStorage.getItem('swt')||'';

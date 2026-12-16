@@ -830,6 +830,50 @@ background:linear-gradient(110deg,#fff 0%,#fff 74%,#f5f7ff 100%)
 color:var(--pri)
 }
 
+.loc-share .loc-state{
+flex:none;
+font-size:11px;
+font-weight:800;
+padding:4px 10px;
+border-radius:999px;
+background:var(--line);
+color:var(--mut)
+}
+.loc-share .loc-state.on{
+background:#e3f6ec;
+color:#128c5a
+}
+.loc-share .loc-state.off{
+background:#fdecec;
+color:#c0392b
+}
+.loc-share.card.on{border-left:4px solid #25d366}
+
+.dm-loc-map{
+height:280px;
+margin-top:10px;
+border-radius:14px;
+overflow:hidden;
+border:1px solid var(--line);
+background:#e6edf5
+}
+.dm-loc-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.dm-loc-row{
+display:flex;
+align-items:center;
+gap:10px;
+padding:9px 10px;
+border:1px solid var(--line);
+border-radius:12px;
+background:var(--card)
+}
+.dm-loc-row .dm-loc-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dm-loc-row small{font-size:11px;overflow-wrap:anywhere}
+.dm-loc-row .btn{flex:none;padding:6px 10px;font-size:12px}
+.dm-loc-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--line)}
+.dm-loc-dot.on{background:#25d366;box-shadow:0 0 0 4px rgba(37,211,102,.16)}
+.dm-loc-dot.idle{background:#f0b429}
+
 .ticker-bar{
 max-width:900px;
 margin:0 auto;
@@ -1253,6 +1297,7 @@ color:#4254a6
 
 .role-bm{background:#fff2d6;color:#895b00}
 .role-dm{background:#e8e5ff;color:#5544b3}
+.role-kc{background:#e3f6ec;color:#128c5a}
 
 .feed-image-tools,.feed-post-actions,.feed-comment-form,.profile-photo-card{
 display:flex;
@@ -3313,9 +3358,9 @@ header.innerHTML=`
 </div>
 <div class="app-user">
 <span class="app-user-name">${esc(S.name)}</span>
-<span class="badge s-contacted">${esc(ROLE||'BDO')}</span>
+<span class="badge s-contacted">${esc(String(ROLE||'BDO').replace(/_/g,' '))}</span>
 <span class="app-user-avatar">${PROFILE_PHOTO&&/^https:\/\//i.test(PROFILE_PHOTO)?`<img src="${esc(imageUrlForDisplay(PROFILE_PHOTO))}" alt="Foto profil" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="avatar-photo-fallback" hidden>${initials(S.name)}</span>`:esc(initials(S.name))}</span>
-${['BM','DM'].includes(String(ROLE).toUpperCase())?'':'<button class="app-quick-add" onclick="menu()" aria-label="Aksi cepat">+</button>'}
+${isManagerRole()?'':'<button class="app-quick-add" onclick="menu()" aria-label="Aksi cepat">+</button>'}
 </div>
 `;
 
@@ -3394,6 +3439,16 @@ CHAT_LOC_GEOCODE_DONE=false,
 CHAT_LOC_MANUAL=false,
 CHAT_LOC_REFINING=false,
 CHAT_LOC_PICKER=null,
+LOC_WATCH=null,
+LOC_TIMER=null,
+LOC_LAST=null,
+LOC_SENT=null,
+LOC_STATE='idle',
+LOC_ERROR='',
+LOC_ADDRESS='',
+LOC_GEOCODE=null,
+LOC_GEOCODE_AT=0,
+LOC_BUSY=false,
 SW_REG=null,
 PUSH_ENABLED=false,
 PUSH_PUBLIC_KEY='',
@@ -3451,6 +3506,25 @@ S=seed();
 let TOK='',
 t,
 ROLE='';
+
+// Kepala Cabang memakai menu manager yang sama dengan BM/DM, tetapi melihat
+// seluruh tim seperti owner. Helper ini menjaga semua pengecekan role seragam.
+function isKepalaCabangRole(){
+return String(ROLE||'').toUpperCase()=='KEPALA_CABANG';
+}
+
+function isManagerRole(){
+return ['BM','DM','KEPALA_CABANG'].includes(String(ROLE||'').toUpperCase());
+}
+
+function showsAllTeams(){
+return !!TEAM_ROOT||isKepalaCabangRole();
+}
+
+function roleMarkClass(role){
+const key=String(role||'').toLowerCase();
+return key=='bm'?'bm':key=='dm'?'dm':key=='kepala_cabang'?'kc':'other';
+}
 
 try{
 TOK=
@@ -3803,7 +3877,7 @@ document
 .style.display='';
 
 
-const manager=ROLE=='DM'||ROLE=='BM';
+const manager=isManagerRole();
 if(manager)TEAM=[];
 render();
 animateView();
@@ -3812,6 +3886,7 @@ document.body.classList.remove('booting');
 
 initPush();
 loadStories();
+locSync();
 setTimeout(()=>openChatFromUrl(location.href),450);
 
 if(manager){
@@ -3819,6 +3894,7 @@ const bootToken=TOK;
 loadTeam().then(()=>{
 if(TOK==bootToken)render();
 });
+loadTeamLocations();
 }
 
 pollChatNotifications();
@@ -4151,6 +4227,11 @@ closeStoryViewer();
 hideStorySheet();
 endCall('logout');
 TEAM=[];
+locStop(false);
+DM_LOC=[];
+DM_LOC_TS=0;
+dmLocStopTimer();
+dmLocDisposeMap();
 FEED_LOCAL_ECHOES=[];
 FEED_COMMENT_LOADING={};
 FEED_COMMENT_SUBMITTING={};
@@ -4677,7 +4758,7 @@ return FEED.length
 ${socialAvatar(item.nama,item.profilePhoto)}
 <div>
 <b>${esc(item.nama||item.username||'Anggota TPFX')}</b>
-${item.role?`<span class="role-mark role-${String(item.role).toLowerCase()=='bm'?'bm':String(item.role).toLowerCase()=='dm'?'dm':'other'}">${esc(item.role)}</span>`:''}
+${item.role?`<span class="role-mark role-${roleMarkClass(item.role)}">${esc(String(item.role).replace(/_/g,' '))}</span>`:''}
 <div class="mut">${socialTime(item.ts)}</div>
 ${item.pending?'<div class="mut">Mengirim...</div>':''}
 </div>
@@ -4694,7 +4775,7 @@ ${item.kind=='post'?`
 <div class="feed-post-actions">
 <button class="btn sec" onclick="togglePostLike(decodeURIComponent('${encodeURIComponent(String(item.id))}'))">${item.liked?'♥':'♡'} Suka${Number(item.likes)?' · '+Number(item.likes):''}</button>
 <button class="btn sec" onclick="togglePostComments(decodeURIComponent('${encodeURIComponent(String(item.id))}'))">Komentar · ${Number(item.commentsCount)||0}</button>
-${['BM','DM'].includes(String(ROLE).toUpperCase())?`<button class="btn sec" onclick="togglePostPin(decodeURIComponent('${encodeURIComponent(String(item.id))}'))">${item.pinned?'📌 Lepas sematan':'📌 Sematkan'}</button>`:''}
+${isManagerRole()?`<button class="btn sec" onclick="togglePostPin(decodeURIComponent('${encodeURIComponent(String(item.id))}'))">${item.pinned?'📌 Lepas sematan':'📌 Sematkan'}</button>`:''}
 </div>
 ${item.commentsOpen?`<div class="feed-comments">
 ${item.commentsLoading?'<div class="mut">Memuat komentar...</div>':''}
@@ -5441,7 +5522,7 @@ function openChatFromUrl(raw){
 try{
 const url=new URL(raw||'',location.href);
 if((url.hash||'')=='#feed'){
-if(ROLE=='BM'||ROLE=='DM'){dmU='all';dmTab='feed';}
+if(isManagerRole()){dmU='all';dmTab='feed';}
 else{tab='feed';}
 render();
 loadSocialFeed();
@@ -5614,7 +5695,7 @@ CHAT_EMOJI_OPEN=false;
 CHAT_ATTACH_OPEN=false;
 chatLocStop();
 clearTimeout(CHAT_SEARCH_TIMER);
-if(ROLE=='DM'||ROLE=='BM')dmTab='chat';else tab='chat';
+if(isManagerRole())dmTab='chat';else tab='chat';
 const requestId=++CHAT_HISTORY_REQUEST;
 CHAT_HISTORY_LOADING=true;
 
@@ -6353,7 +6434,7 @@ body=sticker
 }
 const row=Number(message.row)||0;
 return `<div class="chat-bubble ${mine?'mine':''}${sticker?' sticker':''}"${row?` data-msg-row="${row}"`:''}>
-<div class="chat-bubble-author">${socialAvatar(message.nama,message.photoUrl,'social-avatar small')}<b>${chatHighlight(message.nama||message.from||'Anggota TPFX',query)}</b>${message.role?`<span class="role-mark role-${['BM','DM'].includes(String(message.role).toUpperCase())?String(message.role).toLowerCase():'other'}">${esc(message.role)}</span>`:''}</div>
+<div class="chat-bubble-author">${socialAvatar(message.nama,message.photoUrl,'social-avatar small')}<b>${chatHighlight(message.nama||message.from||'Anggota TPFX',query)}</b>${message.role?`<span class="role-mark role-${roleMarkClass(message.role)}">${esc(String(message.role).replace(/_/g,' '))}</span>`:''}</div>
 ${body}
 ${media}
 ${message.pending?'<time>Mengirim...</time>':`<time>${socialTime(message.ts)}</time>`}
@@ -6532,7 +6613,7 @@ if(vnState.playing){const play=next.play();if(play&&play.catch)play.catch(()=>{}
 
 
 function chatAfterRender(){
-const onChat=(ROLE=='DM'||ROLE=='BM')?dmTab=='chat':tab=='chat';
+const onChat=(isManagerRole())?dmTab=='chat':tab=='chat';
 if(!onChat)return;
 chatRenderAttachmentPreview();
 updateChatMicButton();
@@ -7103,7 +7184,7 @@ ${CHAT_GROUPS.length?CHAT_GROUPS.map(g=>`
 <div class="social-avatar">👥</div>
 <div class="chat-contact-copy"><b>${esc(g.name)}</b><span>${esc(g.lastText||'Grup · '+(g.memberCount||0)+' anggota')}</span></div>
 ${chatUnreadBadge('group',g)}
-</button>${(String(g.owner||'').toLowerCase()==String(USER).toLowerCase()||['BM','DM'].includes(String(ROLE).toUpperCase()))?`<button class="btn sec chat-group-delete" onclick="deleteTeamGroup(decodeURIComponent('${encodeURIComponent(String(g.id))}'))" aria-label="Hapus grup ${esc(g.name)}">Hapus</button>`:''}</div>`).join(''):'<div class="empty">Anda belum tergabung dalam grup.</div>'}
+</button>${(String(g.owner||'').toLowerCase()==String(USER).toLowerCase()||isManagerRole())?`<button class="btn sec chat-group-delete" onclick="deleteTeamGroup(decodeURIComponent('${encodeURIComponent(String(g.id))}'))" aria-label="Hapus grup ${esc(g.name)}">Hapus</button>`:''}</div>`).join(''):'<div class="empty">Anda belum tergabung dalam grup.</div>'}
 </div>
 <details class="chat-create-group">
 <summary>＋ Buat grup baru</summary>
@@ -7174,7 +7255,7 @@ if(box)box.scrollTop=box.scrollHeight;
 
 
 function syncChatFocus(){
-const onChat=(ROLE=='DM'||ROLE=='BM')?dmTab=='chat':tab=='chat';
+const onChat=(isManagerRole())?dmTab=='chat':tab=='chat';
 document.body.classList.toggle('chat-focus',!!(TOK&&onChat));
 }
 
@@ -7183,7 +7264,7 @@ function exitChatView(){
 CHAT_ACTIVE=null;
 CHAT_MESSAGES=[];
 CHAT_HAS_MORE=false;
-if(ROLE=='DM'||ROLE=='BM'){
+if(isManagerRole()){
 dmU='all';
 dmTab='dash';
 }else{
@@ -9049,7 +9130,7 @@ amount:amount,
 ts:Date.parse(lead.last||lead.c)||0
 });
 };
-if(ROLE=='DM'||ROLE=='BM'){
+if(isManagerRole()){
 (TEAM||[]).forEach(member=>{
 const leads=member&&member.state&&member.state.leads||[];
 leads.forEach(lead=>add(lead,member.nama||member.user));
@@ -9102,6 +9183,190 @@ ${doubled}
 </div>
 </div>
 </div>`;
+}
+
+
+// ============================================================
+// BERBAGI LOKASI KERJA (BDO)
+// ============================================================
+// BDO membagikan posisinya sendiri secara sukarela; BM/DM membacanya
+// lewat peta "Lacak lokasi BDO" di dashboard. GPS hanya aktif selama
+// aplikasi terbuka, jadi tidak ada pelacakan diam-diam di latar belakang.
+
+const LOC_MIN_INTERVAL=120000;
+const LOC_MAX_INTERVAL=600000;
+const LOC_MIN_MOVE=60;
+
+function locShareKey(){
+return 'tpfx-loc-share-'+String(USER||'').toLowerCase();
+}
+
+function locWanted(){
+try{return localStorage.getItem(locShareKey())=='1';}catch(e){return false;}
+}
+
+function locAgo(ts){
+const age=Date.now()-Number(ts||0);
+if(!ts||age<0)return '';
+if(age<60000)return 'baru saja';
+if(age<3600000)return Math.floor(age/60000)+' menit lalu';
+if(age<86400000)return Math.floor(age/3600000)+' jam lalu';
+return Math.floor(age/86400000)+' hari lalu';
+}
+
+function locDistance(a,b){
+if(!a||!b)return 0;
+const rad=Math.PI/180;
+const dLat=(b.lat-a.lat)*rad;
+const dLng=(b.lng-a.lng)*rad;
+const h=Math.sin(dLat/2)*Math.sin(dLat/2)+
+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin(dLng/2)*Math.sin(dLng/2);
+return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));
+}
+
+function locCard(){
+if(isManagerRole())return '';
+const on=locWanted()&&LOC_STATE=='on';
+const searching=locWanted()&&LOC_STATE=='searching';
+const err=locWanted()&&LOC_STATE=='error';
+const sent=LOC_SENT&&LOC_SENT.ts?LOC_SENT:null;
+const badge=on?'Aktif':searching?'Mencari GPS…':err?'Perlu perhatian':'Nonaktif';
+const tone=on?' on':err?' off':'';
+const detail=on&&sent
+?'Terakhir dikirim '+locAgo(sent.ts)+' · ±'+Math.round(sent.accuracy||0)+' m'
+:on?'Menunggu sinyal GPS yang stabil…'
+:searching?'Meminta izin dan membaca GPS…'
+:err?LOC_ERROR
+:'Belum dibagikan. BM/DM tidak dapat melihat posisi Anda.';
+const address=on&&LOC_ADDRESS?'<div class="mut" style="margin-top:4px">'+esc(LOC_ADDRESS)+'</div>':'';
+return `<div class="card loc-share${tone}" style="margin-top:14px">
+<div class="row sp"><b>${chatIcon('pin')} Lokasi kerja</b><span class="loc-state${tone}">${badge}</span></div>
+<div class="mut" style="margin-top:6px">${esc(detail)}</div>
+${address}
+<div class="mut" style="margin-top:6px">Posisi hanya diperbarui selama aplikasi terbuka dan dapat dihentikan kapan saja.</div>
+<div class="row" style="gap:8px;margin-top:10px">
+${locWanted()
+?'<button class="btn sec" onclick="locToggle()">Berhenti berbagi</button>'
+:'<button class="btn" onclick="locToggle()">Bagikan lokasi saya</button>'}
+${locWanted()&&!searching?'<button class="btn sec" onclick="locSend(true)">Perbarui sekarang</button>':''}
+</div>
+</div>`;
+}
+
+function locRefreshCard(){
+const card=$('#locShareCard');
+if(card)card.innerHTML=locCard();
+}
+
+function locToggle(){
+if(locWanted()){
+try{localStorage.removeItem(locShareKey());}catch(e){}
+locStop(true);
+toast('Berbagi lokasi dihentikan');
+return;
+}
+try{localStorage.setItem(locShareKey(),'1');}catch(e){}
+locStart();
+}
+
+function locStart(){
+if(isManagerRole())return;
+if(!TOK)return;
+if(!navigator.geolocation){
+LOC_STATE='error';
+LOC_ERROR='Perangkat ini tidak menyediakan GPS.';
+locRefreshCard();
+return;
+}
+locStop(false);
+LOC_STATE='searching';
+LOC_ERROR='';
+locRefreshCard();
+try{
+LOC_WATCH=navigator.geolocation.watchPosition(locOnPos,locOnError,{enableHighAccuracy:true,maximumAge:30000,timeout:20000});
+}catch(e){
+LOC_STATE='error';
+LOC_ERROR='Izin lokasi tidak dapat dibuka di perangkat ini.';
+locRefreshCard();
+return;
+}
+LOC_TIMER=setInterval(()=>{if(LOC_LAST)locSend(false);},60000);
+}
+
+function locStop(clearRemote){
+if(LOC_WATCH!==null){
+try{navigator.geolocation.clearWatch(LOC_WATCH);}catch(e){}
+LOC_WATCH=null;
+}
+if(LOC_TIMER){clearInterval(LOC_TIMER);LOC_TIMER=null;}
+LOC_LAST=null;
+LOC_SENT=null;
+LOC_ADDRESS='';
+LOC_GEOCODE=null;
+LOC_STATE='idle';
+locRefreshCard();
+if(clearRemote&&TOK)rpc('clearLocation',TOK).catch(()=>{});
+}
+
+function locOnError(error){
+if(!locWanted())return;
+LOC_STATE=LOC_SENT?'on':'error';
+LOC_ERROR=error&&Number(error.code)==1
+?'Izin lokasi ditolak. Aktifkan izin lokasi situs ini di setelan browser.'
+:'Sinyal GPS belum didapat. Coba di tempat terbuka.';
+locRefreshCard();
+}
+
+function locOnPos(position){
+if(!locWanted()||!TOK)return;
+const c=position&&position.coords;
+if(!c)return;
+LOC_LAST={lat:c.latitude,lng:c.longitude,accuracy:Number(c.accuracy)||0,ts:Date.now()};
+if(LOC_STATE!='on'){LOC_STATE='on';LOC_ERROR='';}
+locSend(false);
+}
+
+async function locSend(manual){
+if(!locWanted()||!TOK||!LOC_LAST||LOC_BUSY)return;
+const point=LOC_LAST;
+const now=Date.now();
+if(!manual&&LOC_SENT){
+const moved=locDistance(LOC_SENT,point);
+if(now-LOC_SENT.ts<LOC_MIN_INTERVAL)return;
+if(moved<LOC_MIN_MOVE&&now-LOC_SENT.ts<LOC_MAX_INTERVAL)return;
+}
+LOC_BUSY=true;
+const token=TOK;
+try{
+if(!LOC_ADDRESS||!LOC_GEOCODE||locDistance(LOC_GEOCODE,point)>200||now-LOC_GEOCODE_AT>600000){
+LOC_GEOCODE=point;
+LOC_GEOCODE_AT=now;
+try{
+const url='/api/geocode?lat='+point.lat.toFixed(5)+'&lng='+point.lng.toFixed(5);
+const response=await fetch(url,{cache:'no-store'});
+const data=response.ok?await response.json():null;
+if(data&&data.ok&&data.address)LOC_ADDRESS=String(data.address);
+}catch(e){}
+}
+const r=await rpc('shareLocation',token,point.lat,point.lng,point.accuracy,LOC_ADDRESS);
+if(TOK!=token||!locWanted())return;
+if(r&&r.err=='AUTH')return;
+if(r&&r.err)throw new Error(typeof r.err=='string'?r.err:'Gagal mengirim lokasi');
+LOC_SENT={lat:point.lat,lng:point.lng,accuracy:point.accuracy,ts:Number(r&&r.ts)||Date.now()};
+LOC_STATE='on';
+LOC_ERROR='';
+}catch(e){
+LOC_ERROR='Gagal mengirim lokasi: '+String((e&&e.message)||e);
+}finally{
+LOC_BUSY=false;
+locRefreshCard();
+}
+}
+
+function locSync(){
+if(isManagerRole()){locStop(false);return;}
+if(TOK&&locWanted()&&LOC_WATCH===null)locStart();
+if(!TOK&&LOC_WATCH!==null)locStop(false);
 }
 
 
@@ -9216,6 +9481,8 @@ n/target*100
 </div>
 
 </div>
+
+<div id="locShareCard">${locCard()}</div>
 
 
 <div
@@ -11494,8 +11761,154 @@ if(TOK==token)toast('Gagal memuat data tim: '+String((e&&e.message)||e));
 }
 
 
-const dmSince=()=>{
+// ============================================================
+// LACAK LOKASI BDO (DASHBOARD BM/DM)
+// ============================================================
 
+let DM_LOC=[],
+DM_LOC_TS=0,
+DM_LOC_LOADING=false,
+DM_LOC_ERR='',
+DM_LOC_MAP=null,
+DM_LOC_MARKERS=[],
+DM_LOC_TIMER=null;
+
+function dmLocShared(){
+return DM_LOC.filter(x=>Number.isFinite(Number(x.lat))&&Number.isFinite(Number(x.lng)));
+}
+
+async function loadTeamLocations(){
+if(!isManagerRole())return;
+if(DM_LOC_LOADING||!TOK)return;
+DM_LOC_LOADING=true;
+const token=TOK;
+try{
+const r=await rpc('teamLocations',token);
+if(TOK!=token)return;
+if(r&&r.err=='AUTH'){logout();return;}
+if(r&&r.err)throw new Error(typeof r.err=='string'?r.err:'Gagal memuat lokasi tim');
+DM_LOC=Array.isArray(r.rows)?r.rows:[];
+DM_LOC_TS=Number(r.ts)||Date.now();
+DM_LOC_ERR='';
+}catch(e){
+DM_LOC_ERR=String((e&&e.message)||e);
+}finally{
+DM_LOC_LOADING=false;
+dmLocPaintBody();
+}
+}
+
+function dmLocStopTimer(){
+if(DM_LOC_TIMER){clearInterval(DM_LOC_TIMER);DM_LOC_TIMER=null;}
+}
+
+function dmLocDisposeMap(){
+if(DM_LOC_MAP){try{DM_LOC_MAP.remove();}catch(e){}DM_LOC_MAP=null;}
+DM_LOC_MARKERS=[];
+}
+
+function dmLocRow(x){
+const shared=Number.isFinite(Number(x.lat));
+const state=shared?(x.fresh?'Aktif':'Terakhir '+locAgo(x.ts)):'Belum berbagi';
+const meta=shared
+?(x.address?esc(x.address)+' · ':'')+'±'+Math.round(Number(x.accuracy)||0)+' m'
+:'Minta BDO menekan "Bagikan lokasi saya" di beranda aplikasinya.';
+const action=shared
+?`<button class="btn sec" onclick="dmLocFocus('${esc(x.user)}')">Lihat di peta</button>`
+:'';
+return `<div class="dm-loc-row${x.fresh?' fresh':''}">
+<div class="dm-loc-dot${shared?(x.fresh?' on':' idle'):''}"></div>
+<div class="dm-loc-info"><b>${esc(x.nama)}</b><span class="mut">${esc(state)}${showsAllTeams()&&x.team?' · '+esc(x.team):''}</span><small class="mut">${meta}</small></div>
+${action}
+</div>`;
+}
+
+function dmLocBody(){
+if(DM_LOC_ERR)return `<div class="mut" style="margin-top:8px">Gagal memuat lokasi: ${esc(DM_LOC_ERR)}</div>
+<button class="btn sec" style="margin-top:8px" onclick="loadTeamLocations()">Coba lagi</button>`;
+if(!DM_LOC.length)return `<div class="mut" style="margin-top:8px">Belum ada BDO aktif ${showsAllTeams()?'di semua tim':'di tim ini'}.</div>`;
+const shared=dmLocShared();
+return `<div class="mut" style="margin-top:6px">${shared.length} dari ${DM_LOC.length} BDO membagikan lokasi${DM_LOC_TS?' · diperbarui '+locAgo(DM_LOC_TS):''}</div>
+${shared.length?'<div id="dmLocMap" class="dm-loc-map" aria-label="Peta lokasi BDO"></div>':''}
+<div class="dm-loc-list">${DM_LOC.map(dmLocRow).join('')}</div>
+<div class="mut" style="margin-top:8px">Titik hijau berarti posisi diperbarui dalam 15 menit terakhir. Lokasi berasal dari BDO yang membagikannya sendiri.</div>`;
+}
+
+function dmLocCard(){
+return `<div class="card dm-loc" style="margin-top:14px">
+<div class="row sp"><b>${chatIcon('pin')} Lacak lokasi BDO</b>
+<button class="btn sec" onclick="loadTeamLocations()" aria-label="Muat ulang lokasi BDO">↻</button></div>
+<div id="dmLocBody">${dmLocBody()}</div>
+</div>`;
+}
+
+function dmLocPaintBody(){
+const body=$('#dmLocBody');
+if(body){
+body.innerHTML=dmLocBody();
+dmLocMountMap();
+}
+}
+
+function dmLocMountMap(){
+const target=$('#dmLocMap');
+if(!target){dmLocDisposeMap();return;}
+chatLocLoadLeaflet(()=>{
+const el=$('#dmLocMap');
+if(!el)return;
+if(DM_LOC_MAP&&DM_LOC_MAP.getContainer()!==el)dmLocDisposeMap();
+if(!DM_LOC_MAP){
+DM_LOC_MAP=L.map(el,{zoomControl:true});
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'}).addTo(DM_LOC_MAP);
+}
+DM_LOC_MAP.invalidateSize();
+dmLocPaintMarkers();
+});
+}
+
+function dmLocPaintMarkers(){
+if(!DM_LOC_MAP)return;
+DM_LOC_MARKERS.forEach(marker=>{try{DM_LOC_MAP.removeLayer(marker);}catch(e){}});
+DM_LOC_MARKERS=[];
+const points=dmLocShared();
+if(!points.length)return;
+const bounds=[];
+points.forEach(x=>{
+const marker=L.circleMarker([Number(x.lat),Number(x.lng)],{
+radius:9,
+color:x.fresh?'#128c7e':'#8a8f98',
+weight:2,
+fillColor:x.fresh?'#25d366':'#b6bcc5',
+fillOpacity:.92
+}).addTo(DM_LOC_MAP);
+marker.bindTooltip(esc(x.nama)+' · '+locAgo(x.ts));
+DM_LOC_MARKERS.push(marker);
+bounds.push([Number(x.lat),Number(x.lng)]);
+});
+if(bounds.length==1)DM_LOC_MAP.setView(bounds[0],15);
+else DM_LOC_MAP.fitBounds(bounds,{padding:[36,36],maxZoom:15});
+}
+
+function dmLocFocus(user){
+const x=DM_LOC.find(v=>v.user==user);
+if(!x||!Number.isFinite(Number(x.lat)))return;
+const el=$('#dmLocMap');
+if(el)el.scrollIntoView({behavior:'smooth',block:'center'});
+if(DM_LOC_MAP)DM_LOC_MAP.setView([Number(x.lat),Number(x.lng)],17);
+}
+
+function dmLocAfterRender(){
+const active=(isManagerRole())&&dmTab=='dash';
+if(!active){dmLocStopTimer();dmLocDisposeMap();return;}
+if(!DM_LOC_TIMER)DM_LOC_TIMER=setInterval(()=>{
+if(dmTab!='dash'){dmLocStopTimer();return;}
+loadTeamLocations();
+},60000);
+dmLocMountMap();
+}
+
+
+const dmSince=()=>{
 const x=
 new Date();
 
@@ -11851,7 +12264,7 @@ ${esc(x.m.nama)}
 </b>
 
 <span class="mut">
-${x.act} activity
+${showsAllTeams()&&x.m.team?esc(x.m.team)+' · ':''}${x.act} activity
 </span>
 
 </div>
@@ -12043,6 +12456,8 @@ sum('fu'),
 
 </div>
 
+${dmLocCard()}
+
 
 <div
 class="card"
@@ -12205,7 +12620,7 @@ dmU=='all'
 return`
 
 <h1>
-Tim Sales · ${esc(TEAM_NAME)}
+Tim Sales · ${showsAllTeams()?'Semua tim':esc(TEAM_NAME)}
 </h1>
 
 ${perChips()}
@@ -12743,8 +13158,7 @@ return null;
 async function accountManager(){
 
 if(
-ROLE!='BM' &&
-ROLE!='DM'
+!isManagerRole()
 ){
 
 toast(
@@ -12775,8 +13189,8 @@ class="mut"
 style="margin-top:4px"
 >
 
-BM / DM dapat menambahkan akun
-BM, DM, atau BDO / Sales.
+BM / DM / Kepala Cabang dapat menambahkan akun
+BM, DM, Kepala Cabang, atau BDO / Sales.
 
 </div>
 
@@ -12815,7 +13229,7 @@ ${esc(r.nama)}
 <div class="mut">
 @${esc(r.username)}
 ·
-${esc(r.role)}
+${esc(String(r.role||'').replace(/_/g,' '))}
 ${r.team?'· '+esc(r.team):''}
 </div>
 
@@ -12829,10 +13243,12 @@ r.role=='BM'
 ?'s-hot'
 :r.role=='DM'
 ?'s-followup'
+:r.role=='KEPALA_CABANG'
+?'s-deal'
 :'s-contacted'
 }"
 >
-${esc(r.role)}
+${esc(String(r.role||'').replace(/_/g,' '))}
 </span>
 
 ${
@@ -12913,6 +13329,10 @@ Division Manager (DM)
 Business Manager (BM)
 </option>
 
+<option value="KEPALA_CABANG">
+Kepala Cabang
+</option>
+
 </select>
 
 
@@ -12926,12 +13346,12 @@ autocapitalize="words"
 autocomplete="off"
 placeholder="Nama tim, contoh: TPFX"
 value="${esc(TEAM_NAME||'TPFX')}"
-${TEAM_ROOT?'':'disabled'}
+${showsAllTeams()?'':'disabled'}
 >
 
 <div class="mut" style="margin-top:6px">
-${TEAM_ROOT
-?'Sebagai owner, Anda dapat membuat BM/DM untuk tim baru. Data setiap tim terpisah.'
+${showsAllTeams()
+?'Sebagai '+(isKepalaCabangRole()?'Kepala Cabang':'owner')+', Anda dapat membuat akun untuk tim mana pun. Data setiap tim terpisah.'
 :'Akun baru otomatis masuk tim '+esc(TEAM_NAME||'TPFX')+'.'}
 </div>
 
@@ -13165,6 +13585,8 @@ autocomplete="name"
 ${
 ROLE=='BM'
 ?'Business Manager'
+:ROLE=='KEPALA_CABANG'
+?'Kepala Cabang'
 :'Division Manager'
 }
 </div>
@@ -13320,6 +13742,7 @@ ${n[1]}
 syncChatFocus();
 syncTickerBar();
 chatAfterRender();
+dmLocAfterRender();
 
 }
 
@@ -13375,8 +13798,7 @@ if(form)FEED_COMMENT_DRAFTS[form.dataset.postId]=input.value;
 });
 
 if(
-ROLE=='DM' ||
-ROLE=='BM'
+isManagerRole()
 ){
 
 return renderDM();

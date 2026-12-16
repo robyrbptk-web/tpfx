@@ -1619,3 +1619,15 @@ Tautan Google tetap dipakai agar pesan lama tetap terbaca. Di chat, pesan dirend
 **Emoji dan stiker** — panel emoji/stiker di atas composer berisi 86 emoji dan 50 stiker. Mode Emoji menyisipkan karakter ke teks; mode Stiker langsung mengirim pesan. Pesan yang isinya hanya emoji (tanpa teks/lampiran) dirender besar dengan animasi pop dan mengapung. GIF juga tetap didukung sebagai lampiran foto dan beranimasi di `<img>`; tidak ada API GIF berbayar/berkunci yang dipakai.
 
 Tidak ada perubahan schema untuk pencarian, kamera, lokasi, atau stiker, sehingga `setup()` tidak perlu dijalankan ulang; cukup deploy frontend (Vercel) dan backend (versi baru pada deployment ID yang sama).
+
+## 13. Role Kepala Cabang
+
+Role baru `KEPALA_CABANG` memakai menu manager yang sama dengan BM/DM, tetapi melihat data seluruh tim seperti owner aplikasi. Perubahan backend:
+
+- `createUser` menerima role `KEPALA_CABANG`, dan `loadState` mengembalikan role tersebut apa adanya.
+- Helper `isKepalaCabang_`/`isRootOrKepalaCabang_` dipakai oleh `dashboardDM`, `listUsers`, `createUser`, `resetBDOPassword`, `updateBDOTarget`, `updateProfile`, `deleteUser`, `teamLeads`, `importContacts`, `teamLocations`, `togglePostPin`, dan `deleteChatGroup`.
+- `callerContext_` kini menyertakan `rootOrKepala` sehingga pengecekan hak akses konsisten.
+- Akun Kepala Cabang dapat membuat akun di tim mana pun, mengelola target/reset password lintas tim, dan pengumuman feed-nya dikirim ke seluruh akun aktif (bukan hanya satu tim).
+- `deleteUser` ikut menghapus baris lokasi kerja akun tersebut.
+
+Di frontend (`index.html` dan `database.html`), Kepala Cabang diarahkan ke tampilan manager, dapat membuka **Kelola Akun** dan impor database, serta melihat label tim pada daftar Sales. Tab Tim menampilkan **Semua tim** dan daftar Sales menyertakan nama timnya. Tidak ada perubahan skema sheet, jadi `setup()` tidak perlu dijalankan ulang; cukup deploy ulang Apps Script dan unggah kedua file HTML.
