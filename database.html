@@ -480,7 +480,10 @@ const DEF_PREV='Halo {nama}, selamat siang. Saya {bdo} dari TPFX. Boleh minta wa
 const DEF_PREV2='Selamat {salam}, saya {bdo}, dari perusahaan TPFX.';
 const DEF='Halo {salam}, salam kenal. Saya {bdo} dari TPFX.\n\n'+
  'Izin berbagi informasi ringan. Saat ini banyak orang mulai mempelajari cara memanfaatkan pergerakan harga emas global secara online—lebih praktis dan fleksibel tanpa perlu simpan fisik.\n\n'+
- 'Di TPFX, kami rutin mengadakan sesi pengenalan dasar dan berbagi analisa pasar untuk pemula. Jika Kakak/Bapak/Ibu tertarik melihat jadwal atau info singkatnya, cukup balas pesan ini ya. Terima kasih atas waktunya.';
+ 'Di TPFX, kami rutin mengadakan sesi pengenalan dasar dan berbagi analisa pasar untuk pemula. Jika tertarik melihat jadwal atau info singkatnya, cukup balas pesan ini ya. Terima kasih atas waktunya.';
+// Versi sebelumnya masih memakai sapaan Kakak/Bapak/Ibu. Anggap sebagai
+// default lama supaya pengguna yang belum mengubah template ikut versi universal.
+const DEF_PREV3=DEF.replace('Jika tertarik','Jika Kakak/Bapak/Ibu tertarik');
 const API='https://script.google.com/macros/s/AKfycbwCiMQjyvd_GHqc-TOzofoDEcpOj_-_uxs2ciX4wZG7VuG3hoZlInRuyO3cmPxSWS6F/exec';
 const K='tpfx-v1';
 const MAX_ROWS=5000,MAX_BYTES=5*1024*1024;
@@ -497,7 +500,7 @@ let IMPORT={records:[],invalid:0,duplicate:0,total:0,fileName:'',fileSize:0,grou
 try{mem=JSON.parse(localStorage.getItem(K)||'{}')}catch(e){}
 if(!mem||typeof mem!=='object')mem={};
 mem.s=mem.s&&typeof mem.s==='object'?mem.s:{};
-if(!mem.tpl||mem.tpl===DEF_OLD||mem.tpl===DEF_PREV||mem.tpl===DEF_PREV2)mem.tpl=DEF;
+if(!mem.tpl||mem.tpl===DEF_OLD||mem.tpl===DEF_PREV||mem.tpl===DEF_PREV2||mem.tpl===DEF_PREV3)mem.tpl=DEF;
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(mem))}catch(e){}};
 Object.keys(mem.s).forEach(phone=>{
  const value=mem.s[phone];
@@ -525,7 +528,7 @@ function waHref(phone,bdo,contact){
  const text=String(mem.tpl||DEF)
   .replace(/\{salam\}/gi,greeting())
   .replace(/\{bdo\}/g,String(bdo||''))
-  .replace(/\{nama\}/g,String(contact||'').trim()||'Bapak/Ibu');
+  .replace(/\{nama\}/g,String(contact||'').trim());
  return 'https://wa.me/'+digits(phone)+'?text='+encodeURIComponent(text);
 }
 function statusIndex(key){

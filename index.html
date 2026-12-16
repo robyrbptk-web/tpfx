@@ -4320,15 +4320,18 @@ setTimeout(()=>e.remove(),340);
 // terpakai di sini. Salam mengikuti jam perangkat dan {bdo} diisi nama sendiri.
 const WA_TPL_KEY='tpfx-v1';
 
+const WA_TPL='Halo {salam}, salam kenal. Saya {bdo} dari TPFX.\n\n'+
+'Izin berbagi informasi ringan. Saat ini banyak orang mulai mempelajari cara memanfaatkan pergerakan harga emas global secara online—lebih praktis dan fleksibel tanpa perlu simpan fisik.\n\n'+
+'Di TPFX, kami rutin mengadakan sesi pengenalan dasar dan berbagi analisa pasar untuk pemula. Jika tertarik melihat jadwal atau info singkatnya, cukup balas pesan ini ya. Terima kasih atas waktunya.';
+
+// Semua template default lama, termasuk versi yang masih memakai sapaan
+// Kakak/Bapak/Ibu, dianggap belum diubah sehingga otomatis memakai versi baru.
 const WA_TPL_OLD=[
 'Halo, selamat siang. Saya {bdo} dari TPFX. Boleh minta waktu sebentar untuk memperkenalkan peluang investasi dari kami?',
 'Halo {nama}, selamat siang. Saya {bdo} dari TPFX. Boleh minta waktu sebentar untuk memperkenalkan peluang investasi dari kami?',
-'Selamat {salam}, saya {bdo}, dari perusahaan TPFX.'
+'Selamat {salam}, saya {bdo}, dari perusahaan TPFX.',
+WA_TPL.replace('Jika tertarik','Jika Kakak/Bapak/Ibu tertarik')
 ];
-
-const WA_TPL='Halo {salam}, salam kenal. Saya {bdo} dari TPFX.\n\n'+
-'Izin berbagi informasi ringan. Saat ini banyak orang mulai mempelajari cara memanfaatkan pergerakan harga emas global secara online—lebih praktis dan fleksibel tanpa perlu simpan fisik.\n\n'+
-'Di TPFX, kami rutin mengadakan sesi pengenalan dasar dan berbagi analisa pasar untuk pemula. Jika Kakak/Bapak/Ibu tertarik melihat jadwal atau info singkatnya, cukup balas pesan ini ya. Terima kasih atas waktunya.';
 
 function waSalam(){
 const h=new Date().getHours();
@@ -4349,7 +4352,7 @@ function waText(contact,bdo){
 return waTemplate()
 .replace(/\{salam\}/gi,waSalam())
 .replace(/\{bdo\}/g,String(bdo||S.name||USER||'BDO'))
-.replace(/\{nama\}/g,String(contact||'').trim()||'Bapak/Ibu');
+.replace(/\{nama\}/g,String(contact||'').trim());
 }
 
 const wa=(p,opts)=>{
