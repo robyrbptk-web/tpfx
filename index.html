@@ -873,6 +873,7 @@ background:var(--card)
 .dm-loc-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--line)}
 .dm-loc-dot.on{background:#25d366;box-shadow:0 0 0 4px rgba(37,211,102,.16)}
 .dm-loc-dot.idle{background:#f0b429}
+.dm-loc-dot.last{background:#8a8f98;box-shadow:0 0 0 4px rgba(138,143,152,.16)}
 
 .ticker-bar{
 max-width:900px;
@@ -9279,13 +9280,13 @@ const detail=on&&sent
 :on?'Menunggu sinyal GPS yang stabil…'
 :searching?'Meminta izin dan membaca GPS…'
 :err?LOC_ERROR
-:'Belum dibagikan. BM/DM tidak dapat melihat posisi Anda.';
+:'Belum dibagikan. Posisi terakhir Anda tetap terlihat oleh BM/DM.';
 const address=on&&LOC_ADDRESS?'<div class="mut" style="margin-top:4px">'+esc(LOC_ADDRESS)+'</div>':'';
 return `<div class="card loc-share${tone}" style="margin-top:14px">
 <div class="row sp"><b>${chatIcon('pin')} Lokasi kerja</b><span class="loc-state${tone}">${badge}</span></div>
 <div class="mut" style="margin-top:6px">${esc(detail)}</div>
 ${address}
-<div class="mut" style="margin-top:6px">Posisi hanya diperbarui selama aplikasi terbuka dan dapat dihentikan kapan saja.</div>
+<div class="mut" style="margin-top:6px">Posisi hanya diperbarui selama aplikasi terbuka. Saat dihentikan, posisi terakhir tetap tercatat untuk BM/DM.</div>
 <div class="row" style="gap:8px;margin-top:10px">
 ${locWanted()
 ?'<button class="btn sec" onclick="locToggle()">Berhenti berbagi</button>'
@@ -11818,6 +11819,9 @@ DM_LOC_TIMER=null;
 function dmLocShared(){
 return DM_LOC.filter(x=>Number.isFinite(Number(x.lat))&&Number.isFinite(Number(x.lng)));
 }
+function dmLocSharing(){
+return DM_LOC.filter(x=>Number.isFinite(Number(x.lat))&&Number.isFinite(Number(x.lng))&&x.sharing);
+}
 
 async function loadTeamLocations(){
 if(!isManagerRole())return;
@@ -11850,16 +11854,17 @@ DM_LOC_MARKERS=[];
 }
 
 function dmLocRow(x){
-const shared=Number.isFinite(Number(x.lat));
-const state=shared?(x.fresh?'Aktif':'Terakhir '+locAgo(x.ts)):'Belum berbagi';
-const meta=shared
+const hasLoc=Number.isFinite(Number(x.lat));
+const isSharing=hasLoc&&x.sharing;
+const state=isSharing?(x.fresh?'Aktif':'Aktif · '+locAgo(x.ts)):hasLoc?('Terakhir '+locAgo(x.ts)):'Belum berbagi';
+const meta=hasLoc
 ?(x.address?esc(x.address)+' · ':'')+'±'+Math.round(Number(x.accuracy)||0)+' m'
 :'Minta BDO menekan "Bagikan lokasi saya" di beranda aplikasinya.';
-const action=shared
+const action=hasLoc
 ?`<button class="btn sec" onclick="dmLocFocus('${esc(x.user)}')">Lihat di peta</button>`
 :'';
-return `<div class="dm-loc-row${x.fresh?' fresh':''}">
-<div class="dm-loc-dot${shared?(x.fresh?' on':' idle'):''}"></div>
+return `<div class="dm-loc-row${isSharing&&x.fresh?' fresh':''}">
+<div class="dm-loc-dot${hasLoc?(isSharing?(x.fresh?' on':' idle'):' last'):''}"></div>
 <div class="dm-loc-info"><b>${esc(x.nama)}</b><span class="mut">${esc(state)}${showsAllTeams()&&x.team?' · '+esc(x.team):''}</span><small class="mut">${meta}</small></div>
 ${action}
 </div>`;
@@ -11869,11 +11874,12 @@ function dmLocBody(){
 if(DM_LOC_ERR)return `<div class="mut" style="margin-top:8px">Gagal memuat lokasi: ${esc(DM_LOC_ERR)}</div>
 <button class="btn sec" style="margin-top:8px" onclick="loadTeamLocations()">Coba lagi</button>`;
 if(!DM_LOC.length)return `<div class="mut" style="margin-top:8px">Belum ada BDO aktif ${showsAllTeams()?'di semua tim':'di tim ini'}.</div>`;
-const shared=dmLocShared();
-return `<div class="mut" style="margin-top:6px">${shared.length} dari ${DM_LOC.length} BDO membagikan lokasi${DM_LOC_TS?' · diperbarui '+locAgo(DM_LOC_TS):''}</div>
-${shared.length?'<div id="dmLocMap" class="dm-loc-map" aria-label="Peta lokasi BDO"></div>':''}
+const sharing=dmLocSharing();
+const hasLoc=dmLocShared();
+return `<div class="mut" style="margin-top:6px">${sharing.length} dari ${DM_LOC.length} BDO sedang berbagi lokasi${hasLoc.length?' · '+hasLoc.length+' punya posisi terakhir':''}${DM_LOC_TS?' · diperbarui '+locAgo(DM_LOC_TS):''}</div>
+${hasLoc.length?'<div id="dmLocMap" class="dm-loc-map" aria-label="Peta lokasi BDO"></div>':''}
 <div class="dm-loc-list">${DM_LOC.map(dmLocRow).join('')}</div>
-<div class="mut" style="margin-top:8px">Titik hijau berarti posisi diperbarui dalam 15 menit terakhir. Lokasi berasal dari BDO yang membagikannya sendiri.</div>`;
+<div class="mut" style="margin-top:8px">Titik hijau = berbagi aktif (diperbarui <15 menit). Titik abu = posisi terakhir yang diketahui. Lokasi berasal dari BDO yang membagikannya sendiri.</div>`;
 }
 
 function dmLocCard(){
@@ -11916,14 +11922,19 @@ const points=dmLocShared();
 if(!points.length)return;
 const bounds=[];
 points.forEach(x=>{
+const isSharing=x.sharing;
+const fresh=x.fresh;
+const color=isSharing?(fresh?'#128c7e':'#1a9c6e'):'#8a8f98';
+const fillColor=isSharing?(fresh?'#25d366':'#1fbf6a'):'#b6bcc5';
 const marker=L.circleMarker([Number(x.lat),Number(x.lng)],{
-radius:9,
-color:x.fresh?'#128c7e':'#8a8f98',
+radius:isSharing?9:7,
+color:color,
 weight:2,
-fillColor:x.fresh?'#25d366':'#b6bcc5',
+fillColor:fillColor,
 fillOpacity:.92
 }).addTo(DM_LOC_MAP);
-marker.bindTooltip(esc(x.nama)+' · '+locAgo(x.ts));
+const label=isSharing?(fresh?'Aktif':'Aktif · '+locAgo(x.ts)):('Terakhir '+locAgo(x.ts));
+marker.bindTooltip(esc(x.nama)+' · '+label);
 DM_LOC_MARKERS.push(marker);
 bounds.push([Number(x.lat),Number(x.lng)]);
 });

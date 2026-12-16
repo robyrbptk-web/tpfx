@@ -161,7 +161,7 @@ function chatGroupTeam_(row, map) {
 
 function canChatWith_(account, peerRow) {
   if (!account || !peerRow) return false;
-  if (isRootManager_(account[0])) return true;
+  if (isRootOrKepalaCabang_(account[0])) return true;
   return accountInTeam_(account, teamOfRow_(peerRow));
 }
 
@@ -961,7 +961,7 @@ function loadState(t) {
       role: String(me[4] || 'BDO').toUpperCase(),
       team: teamOfRow_(me),
       root: isRootManager_(u),
-      teams: isRootManager_(u) ? teamList_() : [],
+      teams: isRootOrKepalaCabang_(u) ? teamList_() : [],
       target: targetOverride === null
         ? (state && state.target || 10)
         : Number(targetOverride),
@@ -1215,7 +1215,7 @@ const LOCATION_FRESH_MS = 15 * 60 * 1000;
 
 function locations_() {
   return sheetEnsure_('Locations', [
-    'username', 'nama', 'lat', 'lng', 'accuracy', 'address', 'ts'
+    'username', 'nama', 'lat', 'lng', 'accuracy', 'address', 'ts', 'sharing'
   ]);
 }
 
@@ -1241,7 +1241,8 @@ function shareLocation(t, lat, lng, accuracy, address) {
     lo,
     acc === null ? '' : Math.round(acc),
     String(address || '').trim().slice(0, 180),
-    Date.now()
+    Date.now(),
+    'Y'
   ];
 
   const sheet = locations_();
@@ -1250,7 +1251,7 @@ function shareLocation(t, lat, lng, accuracy, address) {
 
   for (let i = values.length - 1; i >= 1; i--) {
     if (String(values[i][0] || '').toLowerCase() != key) continue;
-    sheet.getRange(i + 1, 1, 1, 7).setValues([row]);
+    sheet.getRange(i + 1, 1, 1, 8).setValues([row]);
     return { ok: 1, ts: row[6] };
   }
 
@@ -1268,7 +1269,8 @@ function clearLocation(t) {
 
   for (let i = values.length - 1; i >= 1; i--) {
     if (String(values[i][0] || '').toLowerCase() != key) continue;
-    sheet.deleteRow(i + 1);
+    sheet.getRange(i + 1, 8).setValue('N');
+    return { ok: 1, ts: values[i][6] };
   }
 
   return { ok: 1 };
@@ -1286,13 +1288,15 @@ function teamLocations(t) {
   locations_().getDataRange().getValues().slice(1).forEach(r => {
     const key = String(r[0] || '').toLowerCase();
     const ts = Number(r[6]) || 0;
+    const sharing = String(r[7] || '').toUpperCase();
     if (!key || ts < now - LOCATION_MAX_AGE_MS) return;
     stored[key] = {
       lat: Number(r[2]),
       lng: Number(r[3]),
       accuracy: Number(r[4]) || 0,
       address: String(r[5] || ''),
-      ts: ts
+      ts: ts,
+      sharing: sharing == 'Y'
     };
   });
 
@@ -1317,7 +1321,8 @@ function teamLocations(t) {
         accuracy: loc ? loc.accuracy : 0,
         address: loc ? loc.address : '',
         ts: loc ? loc.ts : 0,
-        fresh: !!loc && now - loc.ts <= LOCATION_FRESH_MS
+        fresh: !!loc && now - loc.ts <= LOCATION_FRESH_MS,
+        sharing: !!loc && loc.sharing
       };
     });
 
@@ -3366,7 +3371,7 @@ function chatSync(t, type, target, afterRow) {
   const start = Math.max(2, cursor + 1);
   const end = Math.min(lastRow, start + 999);
   const values = messages.getRange(start, 1, end - start + 1, 10).getValues();
-  const profiles = socialUsers_(ctx.root ? null : team);
+  const profiles = socialUsers_(ctx.rootOrKepala ? null : team);
   const rows = [];
   values.forEach((row, index) => {
     if (conversationMatches_(row, type, target, username, visible)) {
@@ -3438,7 +3443,7 @@ function chatHistory(t, peer, beforeRow) {
   if (!ctx) return { err: 'AUTH' };
 
   const username = ctx.username;
-  const profiles = socialUsers_(ctx.root ? null : ctx.team);
+  const profiles = socialUsers_(ctx.rootOrKepala ? null : ctx.team);
 
   peer = String(peer || '').trim();
   const peerRow = peer && findUser_(peer);
@@ -3494,7 +3499,7 @@ function chatSearch(t, type, target, query) {
 
   const messages = messages_();
   const cursor = messages.getLastRow();
-  const profiles = socialUsers_(ctx.root ? null : team);
+  const profiles = socialUsers_(ctx.rootOrKepala ? null : team);
   const limit = 60;
   const rows = [];
   const blockSize = 1000;
@@ -4003,7 +4008,7 @@ function latestTeamStory_(ctx) {
   if (lastRow < 2) return null;
   const start = Math.max(2, lastRow - 39);
   const values = sheet.getRange(start, 1, lastRow - start + 1, 11).getValues();
-  const visible = socialUsers_(ctx.root ? null : ctx.team);
+  const visible = socialUsers_(ctx.rootOrKepala ? null : ctx.team);
   const now = Date.now();
   const me = String(ctx.username || '').toLowerCase();
   let newest = null;
@@ -4613,7 +4618,7 @@ function listStories(t) {
 
   const start = Math.max(2, lastRow - 1999);
   const values = sheet.getRange(start, 1, lastRow - start + 1, 12).getValues();
-  const profiles = socialUsers_(ctx.root ? null : ctx.team);
+  const profiles = socialUsers_(ctx.rootOrKepala ? null : ctx.team);
   const now = Date.now();
   const expired = [];
   const stories = [];
@@ -4625,8 +4630,8 @@ function listStories(t) {
       expired.push({ row: start + index, id: String(row[5] || '') });
       return;
     }
-    // Story hanya tampil untuk anggota tim yang sama (BM/DM melihat semua).
-    if (!ctx.root && !profiles[author]) return;
+    // Story hanya tampil untuk anggota tim yang sama (owner/Kepala Cabang melihat semua).
+    if (!ctx.rootOrKepala && !profiles[author]) return;
 
     const profile = profiles[author] || {};
     const story = {
@@ -4675,8 +4680,8 @@ function deleteStory(t, id) {
     if (String(values[i][0]) != id) continue;
     const author = String(values[i][1] || '').toLowerCase();
     const isMine = author == ctx.username.toLowerCase();
-    // Hanya pemilik story (atau manajer root) yang boleh menghapus, seperti di WhatsApp.
-    if (!isMine && !ctx.root) {
+    // Hanya pemilik story (atau owner/Kepala Cabang) yang boleh menghapus, seperti di WhatsApp.
+    if (!isMine && !ctx.rootOrKepala) {
       return { err: 'Hanya pembuatnya yang dapat menghapus story ini' };
     }
     const fileId = String(values[i][5] || '').trim();
