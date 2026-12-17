@@ -12988,16 +12988,16 @@ return Number.isFinite(ts)&&ts>0&&lday(new Date(ts))==dateKey;
 function idleDetailSource(username){
 const key=String(username||'').trim().toLowerCase();
 if(!key)return null;
-const member=(TEAM||[]).find(item=>String(item.m&&item.m.user||'').trim().toLowerCase()==key);
+const member=(TEAM||[]).find(item=>String(item.user||'').trim().toLowerCase()==key);
 if(member){
-const state=member.m.state||{};
+const state=member.state||{};
 return {
-username:String(member.m.user||username),
-name:String(member.m.nama||member.m.user||username),
-team:String(member.m.team||''),
+username:String(member.user||username),
+name:String(member.nama||member.user||username),
+team:String(member.team||''),
 acts:Array.isArray(state.acts)?state.acts:[],
 leads:Array.isArray(state.leads)?state.leads:[],
-leave:normalizeLeave(member.m.leave)
+leave:normalizeLeave(member.leave)
 };
 }
 const row=(TEAM_MONITOR||[]).find(item=>String(item.user||'').trim().toLowerCase()==key);
@@ -13470,7 +13470,7 @@ scrollTo(
 
 function findTeamMember(username){
 const key=String(username||'').toLowerCase();
-return TEAM.find(item=>String(item.m&&item.m.user||'').toLowerCase()==key)||null;
+return TEAM.find(item=>String(item.user||'').toLowerCase()==key)||null;
 }
 
 async function markBdoStatusQuick(username,type){
@@ -13486,7 +13486,7 @@ toast('Tanggal selesai tidak boleh sebelum hari ini');
 return;
 }
 const member=findTeamMember(username);
-const current=member?normalizeLeave(member.m.leave):null;
+const current=member?normalizeLeave(member.leave):null;
 const start=current&&current.type==String(type||'').toLowerCase()&&leaveActiveOn(current,iso(0))
 ?current.start
 :iso(0);
@@ -13495,7 +13495,7 @@ await saveBdoStatusRequest(username,type,noteEl?noteEl.value:'',start,end);
 
 async function saveBdoStatusRequest(username,type,note,start,end){
 const member=findTeamMember(username);
-const name=member?member.m.nama:username;
+const name=member?member.nama:username;
 try{
 const r=await rpc('setBdoStatus',TOK,username,type,note,start,end);
 if(!r||typeof r!='object')throw new Error('Format respons setBdoStatus tidak valid.');
@@ -13504,7 +13504,7 @@ if(r.err=='AUTH'){logout();return;}
 throw new Error(typeof r.err=='string'?r.err:'Status BDO gagal disimpan');
 }
 if(r.ok!==1)throw new Error('Apps Script belum mengonfirmasi status BDO.');
-if(member)member.m.leave=r.status||null;
+if(member)member.leave=r.status||null;
 render();
 toast((name||username)+' ditandai '+leaveLabel(type));
 }catch(e){
@@ -13515,7 +13515,7 @@ toast('Status BDO gagal disimpan: '+String((e&&e.message)||e));
 
 async function clearBdoStatusUi(username){
 const member=findTeamMember(username);
-const name=member?member.m.nama:username;
+const name=member?member.nama:username;
 try{
 const r=await rpc('clearBdoStatus',TOK,username);
 if(!r||typeof r!='object')throw new Error('Format respons clearBdoStatus tidak valid.');
@@ -13524,7 +13524,7 @@ if(r.err=='AUTH'){logout();return;}
 throw new Error(typeof r.err=='string'?r.err:'Status BDO gagal dihapus');
 }
 if(r.ok!==1)throw new Error('Apps Script belum mengonfirmasi hapus status BDO.');
-if(member)member.m.leave=null;
+if(member)member.leave=null;
 render();
 toast('Status sakit/izin '+(name||username)+' dihapus');
 }catch(e){
@@ -14384,8 +14384,8 @@ throw new Error(typeof r.err=='string'?r.err:'Target gagal disimpan');
 }
 if(r.ok!==1)throw new Error('Apps Script belum mengonfirmasi perubahan target.');
 
-const member=TEAM.find(item=>String(item.m.user).toLowerCase()==String(username).toLowerCase());
-if(member)member.m.state.target=target;
+const member=TEAM.find(item=>String(item.user||'').toLowerCase()==String(username||'').toLowerCase());
+if(member&&member.state)member.state.target=target;
 render();
 toast('Target aktivitas BDO diperbarui');
 }catch(e){
