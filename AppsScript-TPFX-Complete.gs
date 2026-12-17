@@ -109,6 +109,31 @@ function teamRecipients_(team) {
   return names;
 }
 
+// Postingan BM/DM/Kepala Cabang (dan owner) adalah pengumuman manajemen.
+// Pengumuman Kepala Cabang/owner terlihat oleh semua tim, bukan hanya timnya.
+function isManagementRole_(role) {
+  return ['BM', 'DM', 'KEPALA_CABANG'].includes(String(role || '').toUpperCase());
+}
+
+function feedAllowedKeys_(account) {
+  if (!account) return {};
+  const allTeams = isRootOrKepalaCabang_(account[0]);
+  const allowed = allTeams ? {} : teamUserKeys_(teamOfRow_(account));
+  users_().getDataRange().getValues().slice(1).forEach(r => {
+    if (String(r[3]).toUpperCase() != 'Y') return;
+    const isGlobalManager = isRootManager_(r[0]) ||
+      String(r[4] || '').toUpperCase() == 'KEPALA_CABANG';
+    if (!allTeams && !isGlobalManager) return;
+    const key = String(r[0] || '').toLowerCase();
+    if (key) allowed[key] = true;
+  });
+  return allowed;
+}
+
+function isAnnouncementAuthor_(username, role) {
+  return isManagementRole_(role) || isRootManager_(username);
+}
+
 function teamList_() {
   const seen = {};
   const list = [];
@@ -635,7 +660,7 @@ function ensureManager_(username, password, nama, role) {
 // API
 // ============================================================
 
-const API_VERSION = '2026-11-03-kepala-cabang';
+const API_VERSION = '2026-12-17-kepala-cabang-pengumuman';
 
 function doGet() {
   return out_({
@@ -1008,6 +1033,15 @@ function saveState(t, json) {
     return { err: 'Format data tidak valid. Data lama dipertahankan.' };
   }
 
+  // Kepala Cabang hanya mengawasi; tidak boleh mencatat/mengunggah aktivitas.
+  const account = findUser_(u);
+  if (account && String(account[4] || '').toUpperCase() == 'KEPALA_CABANG') {
+    const current = loadState(t);
+    parsed.acts = current && current.state && Array.isArray(current.state.acts)
+      ? current.state.acts
+      : [];
+  }
+
   // ==========================================================
   // PERPANJANG SESSION
   // ==========================================================
@@ -1166,7 +1200,7 @@ function dashboardDM(t) {
     .slice(1)
     .filter(r =>
       String(r[3]).toUpperCase() == 'Y' &&
-      !['BM', 'DM'].includes(String(r[4]).toUpperCase()) &&
+      !['BM', 'DM', 'KEPALA_CABANG'].includes(String(r[4]).toUpperCase()) &&
       (rootOrKepala || accountInTeam_(r, team))
     )
     .map(r => {
@@ -3003,9 +3037,10 @@ function enrichPosts_(rows, viewer, team) {
     if (postId) comments[postId] = (comments[postId] || 0) + 1;
   });
 
-  const profiles = socialUsers_(team);
+  const profiles = socialUsers_(null);
   return rows.map(post => {
     const profile = profiles[String(post.username).toLowerCase()] || {};
+    const role = String(profile.role || '').toUpperCase();
     return Object.assign({}, post, {
       nama: post.nama || profile.nama || post.username,
       role: profile.role || '',
@@ -3013,10 +3048,14 @@ function enrichPosts_(rows, viewer, team) {
       likes: likes[post.id] || 0,
       liked: !!liked[post.id],
       pinned: !!pins[post.id],
+      announcement: post.kind == 'post' &&
+        isAnnouncementAuthor_(post.username, role),
       commentsCount: comments[post.id] || 0
     });
   }).sort((a, b) =>
-    Number(b.pinned) - Number(a.pinned) || Number(b.ts) - Number(a.ts)
+    Number(Boolean(b.announcement)) - Number(Boolean(a.announcement)) ||
+    Number(b.pinned) - Number(a.pinned) ||
+    Number(b.ts) - Number(a.ts)
   );
 }
 
@@ -3025,10 +3064,11 @@ function socialFeed(t) {
   const account = username && findUser_(username);
   if (!account) return { err: 'AUTH' };
 
+  const allTeams = isRootOrKepalaCabang_(account[0]);
   const team = teamOfRow_(account);
-  const allowed = teamUserKeys_(team);
-  const feed = enrichPosts_(postData_(100, allowed), username, team);
-  const activeUsers = socialUsers_(team);
+  const allowed = feedAllowedKeys_(account);
+  const feed = enrichPosts_(postData_(100, allowed), username, allTeams ? null : team);
+  const activeUsers = socialUsers_(allTeams ? null : team);
   const chunks = {};
   data_().getDataRange().getValues().slice(1).forEach(r => {
     const key = String(r[0] || '').toLowerCase();
@@ -3058,6 +3098,8 @@ function socialFeed(t) {
       const ts = Number(activity.ts) || 0;
       if (!ts || ts < since) return;
       const profile = activeUsers[key];
+      if (!profile) return;
+      if (String(profile.role || '').toUpperCase() == 'KEPALA_CABANG') return;
       feed.push({
         id: 'activity-' + key + '-' + String(activity.id || ts),
         username: savedRows[0][0],
@@ -3066,13 +3108,16 @@ function socialFeed(t) {
         profilePhoto: profile.photoUrl,
         text: labels[activity.type] || 'Mencatat aktivitas penjualan',
         ts: ts,
-        kind: 'activity'
+        kind: 'activity',
+        announcement: false
       });
     });
   });
 
   feed.sort((a, b) =>
-    Number(b.pinned) - Number(a.pinned) || Number(b.ts) - Number(a.ts)
+    Number(Boolean(b.announcement)) - Number(Boolean(a.announcement)) ||
+    Number(b.pinned) - Number(a.pinned) ||
+    Number(b.ts) - Number(a.ts)
   );
   return { rows: feed.slice(0, 100) };
 }
@@ -3081,9 +3126,10 @@ function recentPosts(t) {
   const username = user_(t);
   const account = username && findUser_(username);
   if (!account) return { err: 'AUTH' };
+  const allTeams = isRootOrKepalaCabang_(account[0]);
   const team = teamOfRow_(account);
   return {
-    rows: enrichPosts_(postData_(100, teamUserKeys_(team)), username, team)
+    rows: enrichPosts_(postData_(100, feedAllowedKeys_(account)), username, allTeams ? null : team)
   };
 }
 
@@ -3111,11 +3157,11 @@ function createPost(t, text, imageUrl) {
     lock.releaseLock();
   }
 
-  // Postingan BM/DM/Kepala Cabang adalah pengumuman: kirim push ke akun aktif.
+  // Postingan BM/DM/Kepala Cabang adalah pengumuman: kirim push ke semua bawahan aktif.
   // BM/DM menjangkau timnya sendiri, Kepala Cabang/owner menjangkau semua tim.
   const accountRole = String(account[4] || '').toUpperCase();
   const announcementAll = isRootOrKepalaCabang_(account[0]);
-  if (['BM', 'DM'].includes(accountRole) || announcementAll) {
+  if (isManagementRole_(accountRole) || announcementAll) {
     const recipients = (announcementAll
       ? users_().getDataRange().getValues().slice(1)
           .filter(r => String(r[3]).toUpperCase() == 'Y')
@@ -3178,7 +3224,7 @@ function togglePostLike(t, postId) {
   const account = username && findUser_(username);
   if (!account) return { err: 'AUTH' };
   postId = String(postId || '').trim();
-  if (!postInTeam_(postId, teamUserKeys_(teamOfRow_(account)))) {
+  if (!postInTeam_(postId, feedAllowedKeys_(account))) {
     return { err: 'Postingan tidak ditemukan' };
   }
 
@@ -3211,7 +3257,7 @@ function togglePostPin(t, postId) {
     return { err: 'Hanya BM/DM/Kepala Cabang yang dapat menyematkan postingan' };
   }
   postId = String(postId || '').trim();
-  if (!postInTeam_(postId, teamUserKeys_(teamOfRow_(account)))) {
+  if (!postInTeam_(postId, feedAllowedKeys_(account))) {
     return { err: 'Postingan tidak ditemukan' };
   }
 
@@ -3237,12 +3283,11 @@ function postComments(t, postId) {
   const account = username && findUser_(username);
   if (!account) return { err: 'AUTH' };
   postId = String(postId || '').trim();
-  const team = teamOfRow_(account);
-  if (!postInTeam_(postId, teamUserKeys_(team))) {
+  if (!postInTeam_(postId, feedAllowedKeys_(account))) {
     return { err: 'Postingan tidak ditemukan' };
   }
 
-  const profiles = socialUsers_(team);
+  const profiles = socialUsers_(null);
   const rows = postComments_().getDataRange().getValues().slice(1)
     .filter(r => String(r[1]) == postId)
     .slice(-100)
@@ -3269,7 +3314,7 @@ function addPostComment(t, postId, text) {
   text = String(text || '').trim();
   if (!text) return { err: 'Komentar tidak boleh kosong' };
   if (text.length > 500) return { err: 'Komentar maksimal 500 karakter' };
-  if (!postInTeam_(postId, teamUserKeys_(teamOfRow_(account)))) {
+  if (!postInTeam_(postId, feedAllowedKeys_(account))) {
     return { err: 'Postingan tidak ditemukan' };
   }
   postComments_().appendRow([
@@ -4020,8 +4065,41 @@ function chatNotificationSummary(t) {
     groups: Object.keys(groups).map(key => groups[key])
       .sort((a, b) => b.lastTs - a.lastTs || a.name.localeCompare(b.name)),
     global: global,
-    story: latestTeamStory_(ctx)
+    story: latestTeamStory_(ctx),
+    announcement: latestAnnouncement_(ctx)
   };
+}
+
+
+// Pengumuman manajemen terbaru yang terlihat oleh pemanggil, untuk notifikasi
+// saat aplikasi terbuka (pelengkap web push ke semua bawahan).
+
+function latestAnnouncement_(ctx) {
+  const allowed = feedAllowedKeys_(ctx.account);
+  const rows = postData_(100, allowed);
+  const profiles = socialUsers_(null);
+  const me = String(ctx.username || '').toLowerCase();
+  let latest = null;
+  rows.forEach(post => {
+    const author = String(post.username || '');
+    if (author.toLowerCase() == me) return;
+    const profile = profiles[author.toLowerCase()] || {};
+    const role = String(profile.role || '').toUpperCase();
+    if (!isAnnouncementAuthor_(author, role)) return;
+    const ts = Number(post.ts) || 0;
+    if (!latest || ts > latest.ts) {
+      latest = {
+        id: String(post.id),
+        username: author,
+        nama: post.nama || profile.nama || author,
+        role: role,
+        text: String(post.text || ''),
+        ts: ts,
+        imageUrl: String(post.imageUrl || '')
+      };
+    }
+  });
+  return latest;
 }
 
 

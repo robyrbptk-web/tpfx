@@ -1373,6 +1373,32 @@ font-weight:700;
 font-size:11px
 }
 
+.social-post.is-announcement{
+background:linear-gradient(135deg,#eef3ff 0%,#fff 58%,#f5f1ff 100%);
+border-left:4px solid var(--pri);
+box-shadow:0 14px 30px -24px rgba(49,88,216,.65);
+padding-left:12px
+}
+
+.social-post.is-announcement .social-copy{
+font-weight:600;
+color:var(--ink)
+}
+
+.announcement-badge{
+display:inline-flex;
+align-items:center;
+gap:4px;
+padding:3px 8px;
+border-radius:999px;
+background:var(--grad);
+color:#fff;
+font-size:10.5px;
+font-weight:800;
+letter-spacing:.02em;
+box-shadow:0 6px 14px -8px rgba(49,88,216,.75)
+}
+
 .feed-post-actions{
 justify-content:space-between;
 border-top:0;
@@ -3527,6 +3553,19 @@ const key=String(role||'').toLowerCase();
 return key=='bm'?'bm':key=='dm'?'dm':key=='kepala_cabang'?'kc':'other';
 }
 
+// Postingan BM/DM/Kepala Cabang (dan owner) tampil sebagai pengumuman.
+function isAnnouncementRole(role){
+return ['BM','DM','KEPALA_CABANG'].includes(String(role||'').toUpperCase())||!!TEAM_ROOT;
+}
+
+function isAnnouncementItem(item){
+return !!(item&&item.kind=='post'&&(item.announcement||isAnnouncementRole(item.role)));
+}
+
+function feedItemRank(item){
+return (isAnnouncementItem(item)?2:0)+(item&&item.pinned?1:0);
+}
+
 try{
 TOK=
 localStorage.getItem('swt')||
@@ -4417,6 +4456,11 @@ silent,
 extra={}
 ){
 
+if(isKepalaCabangRole()){
+if(!silent)toast('Kepala Cabang hanya mengawasi dan tidak mengunggah aktivitas.');
+return;
+}
+
 S.acts.unshift({
 
 id:Date.now(),
@@ -4742,7 +4786,7 @@ serverRows.push(local);
 
 FEED_LOCAL_ECHOES=keep;
 return serverRows.sort((a,b)=>
-Number(Boolean(b.pinned))-Number(Boolean(a.pinned))||
+feedItemRank(b)-feedItemRank(a)||
 (Number(b.ts)||0)-(Number(a.ts)||0)
 );
 
@@ -4773,7 +4817,7 @@ ${socialAvatar(S.name,PROFILE_PHOTO)}
 </div>
 ${FEED_IMAGE?`<div class="feed-image-preview"><img src="${FEED_IMAGE}" alt="Pratinjau foto postingan"><button class="btn sec" type="button" onclick="FEED_IMAGE='';render()">Hapus foto</button></div>`:''}
 <div class="social-actions">
-<span class="mut">Postingan terlihat oleh semua anggota tim</span>
+<span class="mut">${isAnnouncementRole(ROLE)?'Postingan Anda tampil sebagai pengumuman dan notifikasinya dikirim ke '+(showsAllTeams()?'semua tim':'semua bawahan Anda')+'.':'Postingan terlihat oleh semua anggota tim'}</span>
 <button class="btn" onclick="publishSocialPost()" ${FEED_POSTING?'disabled':''}>${FEED_POSTING?'Mengirim...':'Posting'}</button>
 </div>
 </div>
@@ -4798,8 +4842,10 @@ if(list)list.innerHTML=socialFeedItems();
 
 function socialFeedItems(){
 return FEED.length
-?FEED.map(item=>`
-<article class="card social-post">
+?FEED.map(item=>{
+ const announcement=isAnnouncementItem(item);
+ return `
+<article class="card social-post${announcement?' is-announcement':''}">
 <div class="row sp">
 <div class="social-author">
 ${socialAvatar(item.nama,item.profilePhoto)}
@@ -4811,6 +4857,7 @@ ${item.pending?'<div class="mut">Mengirim...</div>':''}
 </div>
 </div>
 <div class="feed-post-tools">
+${announcement?'<span class="announcement-badge">📢 Pengumuman</span>':''}
 <span class="social-post-type">${item.kind=='activity'?'✦ Aktivitas':'● Postingan'}</span>
 ${item.pinned?'<span class="role-mark role-dm">📌 Disematkan</span>':''}
 ${item.kind=='post'&&item.username==USER?`<button class="feed-icon-btn" aria-label="Hapus postingan" title="Hapus postingan" onclick="deleteSocialPost(decodeURIComponent('${encodeURIComponent(String(item.id))}'))">Hapus</button>`:''}
@@ -4832,7 +4879,8 @@ ${item.commentsError?`<div class="feed-comment-error"><span>${esc(item.commentsE
 </div>`:''}
 `:''}
 </article>
-`).join('')
+`;
+}).join('')
 :'<div class="card empty">Belum ada kabar di feed. Jadilah yang pertama membagikan update.</div>';
 }
 
@@ -4879,9 +4927,11 @@ const local={
 id:'local-post-'+Date.now()+'-'+Math.random().toString(36).slice(2),
 username:USER,
 nama:S.name,
+role:ROLE,
 text:text,
 ts:Date.now(),
 kind:'post',
+announcement:isAnnouncementRole(ROLE),
 photoUrl:'',
 profilePhoto:PROFILE_PHOTO,
 imageUrl:'',
@@ -5672,6 +5722,7 @@ notified[message.key]=Math.max(Number(notified[message.key])||0,message.lastTs);
 writeChatNotified(notified);
 }
 handleStoryNotice(result.story).catch(()=>{});
+handleAnnouncementNotice(result.announcement).catch(()=>{});
 updateChatUnreadIndicators();
 }catch(e){
 const now=Date.now();
@@ -7577,6 +7628,61 @@ const trimmed={};
 keys.forEach(key=>{trimmed[key]=map[key]});
 localStorage.setItem(storyNotifiedKey(),JSON.stringify(trimmed));
 }catch(e){}
+}
+
+
+function announcementNotifiedKey(){
+return'tpfx-announcement-notified-'+String(USER||'').toLowerCase();
+}
+
+
+function readAnnouncementNotified(){
+try{
+const value=JSON.parse(localStorage.getItem(announcementNotifiedKey())||'{}');
+return value&&typeof value=='object'?value:{};
+}catch(e){
+return{};
+}
+}
+
+
+function writeAnnouncementNotified(map){
+try{
+const keys=Object.keys(map).slice(-200);
+const trimmed={};
+keys.forEach(key=>{trimmed[key]=map[key]});
+localStorage.setItem(announcementNotifiedKey(),JSON.stringify(trimmed));
+}catch(e){}
+}
+
+
+async function handleAnnouncementNotice(post){
+if(!post||!post.id)return;
+if(String(post.username||'').toLowerCase()==String(USER||'').toLowerCase())return;
+const notified=readAnnouncementNotified();
+const id=String(post.id);
+if(notified[id])return;
+const ts=Number(post.ts)||Date.now();
+const firstRun=!Object.keys(notified).length;
+notified[id]=ts;
+writeAnnouncementNotified(notified);
+if(firstRun&&ts<Date.now()-60000)return;
+const author=String(post.nama||'Manajemen');
+const text=String(post.text||'Postingan baru dengan foto');
+if(document.visibilityState!='hidden'){
+toast('📢 '+author+': '+text.slice(0,110));
+refreshRecentPosts();
+}
+if('Notification' in window&&Notification.permission=='granted'){
+const pushHandles=PUSH_ENABLED&&PUSH_SUBSCRIBED&&document.visibilityState!='visible';
+if(!pushHandles){
+await showLocalNotification(author+' · Pengumuman',{
+body:text,
+tag:'tpfx-feed-'+id,
+renotify:true
+},'./index.html#feed');
+}
+}
 }
 
 
@@ -11418,6 +11524,11 @@ let img='';
 
 function actForm(type){
 
+if(isKepalaCabangRole()){
+toast('Kepala Cabang hanya mengawasi dan tidak mengunggah aktivitas.');
+return;
+}
+
 closeS();
 
 img='';
@@ -11639,6 +11750,12 @@ r.readAsDataURL(f);
 
 
 async function saveAct(){
+
+if(isKepalaCabangRole()){
+toast('Kepala Cabang hanya mengawasi dan tidak mengunggah aktivitas.');
+closeS();
+return;
+}
 
 const t=
 $('#a_t').value;
