@@ -1635,7 +1635,7 @@ Di frontend (`index.html` dan `database.html`), Kepala Cabang diarahkan ke tampi
 ## 14. Kepala Cabang tanpa aktivitas dan pengumuman manajemen
 
 - Kepala Cabang hanya mengawasi: tombol/form unggah aktivitas diblokir di frontend, `saveState` mempertahankan daftar aktivitas lama dan tidak menerima aktivitas baru dari akun `KEPALA_CABANG`, dan akun Kepala Cabang tidak lagi dihitung sebagai anggota BDO/Sales di `dashboardDM`.
-- Postingan dari BM, DM, Kepala Cabang, dan owner ditandai `announcement` oleh backend (`enrichPosts_`), ditampilkan di urutan teratas feed, dan disorot dengan kartu serta badge **Pengumuman** di frontend.
+- Hanya postingan dari BM, DM, dan Kepala Cabang yang ditandai `announcement` oleh backend (`enrichPosts_`), ditampilkan di urutan teratas feed, dan disorot dengan kartu bergradien, garis aksen beranimasi, kilau bergerak, serta badge **Pengumuman** yang berdenyut. Postingan BDO tetap tampil biasa tanpa sorotan.
 - `feedAllowedKeys_` membuat pengumuman Kepala Cabang/owner terlihat lintas tim; interaksi suka/komentar/semat juga memakai daftar akses yang sama. Tampilan feed Kepala Cabang mencakup semua tim.
 - `createPost` mengirim web push pengumuman ke semua akun aktif satu tim (BM/DM) atau seluruh akun aktif (Kepala Cabang/owner). `chatNotificationSummary` kini juga mengembalikan `announcement` terbaru agar aplikasi yang sedang terbuka menampilkan notifikasi lokal dan memuat ulang feed.
 - Versi API terbaru: `2026-12-17-kepala-cabang-pengumuman`. Tidak ada perubahan skema sheet.

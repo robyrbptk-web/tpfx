@@ -131,7 +131,7 @@ function feedAllowedKeys_(account) {
 }
 
 function isAnnouncementAuthor_(username, role) {
-  return isManagementRole_(role) || isRootManager_(username);
+  return isManagementRole_(role);
 }
 
 function teamList_() {

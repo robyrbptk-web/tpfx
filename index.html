@@ -1374,14 +1374,47 @@ font-size:11px
 }
 
 .social-post.is-announcement{
-background:linear-gradient(135deg,#eef3ff 0%,#fff 58%,#f5f1ff 100%);
-border-left:4px solid var(--pri);
-box-shadow:0 14px 30px -24px rgba(49,88,216,.65);
-padding-left:12px
+position:relative;
+overflow:hidden;
+background:linear-gradient(125deg,#dfe9ff 0%,#ffffff 38%,#f2edff 62%,#e7f0ff 100%);
+background-size:220% 220%;
+border-left:5px solid var(--pri);
+box-shadow:0 18px 38px -24px rgba(49,88,216,.8);
+padding-left:11px;
+animation:tpfx-announcement-in .55s cubic-bezier(.22,1,.36,1) both,tpfx-announcement-glow 3.2s ease-in-out .55s infinite
+}
+
+.social-post.is-announcement::before{
+content:"";
+position:absolute;
+top:0;
+left:0;
+right:0;
+height:3px;
+z-index:0;
+background:linear-gradient(90deg,transparent,var(--pri2),#8b5cf6,var(--pri2),transparent);
+background-size:200% 100%;
+animation:tpfx-announcement-slide 3s linear infinite
+}
+
+.social-post.is-announcement::after{
+content:"";
+position:absolute;
+inset:0;
+z-index:0;
+background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.55) 48%,transparent 66%);
+transform:translateX(-130%);
+animation:tpfx-shine 5.5s ease-in-out 1s infinite;
+pointer-events:none
+}
+
+.social-post.is-announcement>*{
+position:relative;
+z-index:1
 }
 
 .social-post.is-announcement .social-copy{
-font-weight:600;
+font-weight:700;
 color:var(--ink)
 }
 
@@ -1389,14 +1422,35 @@ color:var(--ink)
 display:inline-flex;
 align-items:center;
 gap:4px;
-padding:3px 8px;
+padding:3px 9px;
 border-radius:999px;
 background:var(--grad);
 color:#fff;
 font-size:10.5px;
 font-weight:800;
 letter-spacing:.02em;
-box-shadow:0 6px 14px -8px rgba(49,88,216,.75)
+box-shadow:0 6px 14px -8px rgba(49,88,216,.75);
+animation:tpfx-announcement-badge 2.6s ease-in-out infinite
+}
+
+@keyframes tpfx-announcement-in{
+from{opacity:0;transform:translateY(-10px) scale(.98)}
+to{opacity:1;transform:none}
+}
+
+@keyframes tpfx-announcement-glow{
+0%,100%{box-shadow:0 18px 38px -24px rgba(49,88,216,.8),0 0 0 0 rgba(108,140,255,0)}
+50%{box-shadow:0 22px 44px -22px rgba(49,88,216,.9),0 0 0 4px rgba(108,140,255,.14)}
+}
+
+@keyframes tpfx-announcement-slide{
+from{background-position:200% 0}
+to{background-position:-200% 0}
+}
+
+@keyframes tpfx-announcement-badge{
+0%,100%{transform:scale(1)}
+50%{transform:scale(1.06)}
 }
 
 .feed-post-actions{
@@ -3217,7 +3271,7 @@ cursor:pointer
 }
 
 @media(prefers-reduced-motion:reduce){
-#app.view-in,.ov,.sheet,.nav button.on::before,.nav button .nav-badge,.chat-unread-badge,.btn::after{animation:none!important}
+#app.view-in,.ov,.sheet,.nav button.on::before,.nav button .nav-badge,.chat-unread-badge,.btn::after,.social-post.is-announcement,.social-post.is-announcement::before,.social-post.is-announcement::after,.announcement-badge{animation:none!important}
 .toast{transition:none}
 }
 </style>
@@ -3553,13 +3607,13 @@ const key=String(role||'').toLowerCase();
 return key=='bm'?'bm':key=='dm'?'dm':key=='kepala_cabang'?'kc':'other';
 }
 
-// Postingan BM/DM/Kepala Cabang (dan owner) tampil sebagai pengumuman.
+// Hanya postingan DM, BM, dan Kepala Cabang yang tampil sebagai pengumuman.
 function isAnnouncementRole(role){
-return ['BM','DM','KEPALA_CABANG'].includes(String(role||'').toUpperCase())||!!TEAM_ROOT;
+return ['BM','DM','KEPALA_CABANG'].includes(String(role||'').toUpperCase());
 }
 
 function isAnnouncementItem(item){
-return !!(item&&item.kind=='post'&&(item.announcement||isAnnouncementRole(item.role)));
+return !!(item&&item.kind=='post'&&isAnnouncementRole(item.role));
 }
 
 function feedItemRank(item){
