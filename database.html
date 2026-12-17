@@ -145,7 +145,7 @@ tr.table-more td{text-align:center;color:var(--mut);font-size:11.5px;white-space
 .tab small{font-size:10.5px;font-weight:800;color:var(--mut);background:#f0f3fb;border-radius:999px;padding:2px 7px;transition:.18s}
 .tab[aria-selected=true]{background:var(--grad);color:#fff;border-color:transparent;box-shadow:0 14px 24px -14px rgba(49,88,216,.85)}
 .tab[aria-selected=true] small{background:rgba(255,255,255,.22);color:#fff}
-.bar{position:sticky;top:67px;z-index:10;margin-bottom:16px;background:rgba(255,255,255,.94);backdrop-filter:blur(16px);box-shadow:var(--shadow-sm)}
+.bar{margin-bottom:16px;box-shadow:var(--shadow-sm)}
 .prog-row{display:flex;align-items:center;gap:10px}
 .prog{flex:1;height:8px;background:#edf1fb;border-radius:999px;overflow:hidden}
 .prog i{display:block;height:100%;width:0;background:var(--grad);border-radius:inherit;transition:width .55s cubic-bezier(.22,1,.36,1);position:relative;overflow:hidden}
@@ -156,6 +156,7 @@ tr.table-more td{text-align:center;color:var(--mut);font-size:11.5px;white-space
 .search-wrap svg{position:absolute;left:13px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--mut);pointer-events:none}
 .search-wrap input{padding-left:37px}
 .chips{display:flex;gap:7px;overflow-x:auto;padding:10px 2px 2px;scrollbar-width:none}
+@media(min-width:681px){.chips{flex-wrap:wrap;overflow:visible}}
 .export-actions{display:flex;gap:7px;padding-top:10px;flex-wrap:wrap}
 .chip{flex:none;border:1px solid var(--line);background:#fff;color:var(--ink2);border-radius:11px;padding:8px 12px;font-size:12px;font-weight:700;transition:.18s}
 .chip:hover{border-color:#c9d5f5;transform:translateY(-1px)}
@@ -212,6 +213,9 @@ select:disabled{opacity:.72;cursor:not-allowed}
 .btn-pipe.loading svg{display:none}
 .btn-pipe.loading::after{content:"";position:absolute;width:17px;height:17px;border-radius:50%;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;animation:spin .8s linear infinite}
 .pipe-state{display:flex;align-items:center;justify-content:center;gap:7px;min-height:36px;border-radius:12px;background:#eaf9f2;border:1px solid #c9ecdd;color:#087a58;font-size:12px;font-weight:800}
+.tpl-card{padding:14px 16px;margin-bottom:16px}
+.tpl-card summary{font-size:13px}
+.tpl-card textarea{min-height:130px;max-height:240px}
 .tpl-hint{margin-top:7px}
 .maint-card{margin-bottom:18px;padding:14px 16px}
 .maint-card summary{font-size:13.5px;color:var(--ink)}
@@ -441,6 +445,9 @@ main{padding:16px 12px calc(38px + env(safe-area-inset-bottom,0px))}
 <button class="btn-quiet" type="button" id="exportCsv">Ekspor CSV</button>
 <button class="btn-quiet" type="button" id="exportXlsx">Ekspor Excel</button>
 </div>
+</section>
+
+<section class="card tpl-card" aria-label="Template pesan WhatsApp">
 <details><summary>Ubah pesan pembuka WhatsApp</summary><textarea id="tpl" aria-label="Pesan pembuka WhatsApp"></textarea><p class="hint tpl-hint">Dikirim atas nama <b id="tplName">BDO Anda</b> · gunakan <b>{bdo}</b> untuk nama Anda, <b>{nama}</b> untuk nama kontak, dan <b>{salam}</b> untuk sapaan otomatis (pagi/siang/sore/malam).</p></details>
 </section>
 
@@ -768,7 +775,7 @@ function render(){
  if(cur>=DATA.length)cur=0;
  const d=DATA[cur];
  tabs();
- const jobs=['Semua',...new Set(d.r.map(r=>String(r[1]||'')))];
+ const jobs=['Semua',...new Set(d.r.map(r=>String(r[1]||'').trim()).filter(Boolean))];
  if(jobs.indexOf(job)<0)job='Semua';
  $('contactHeading').textContent='Kontak — '+d.n;
  $('chips').replaceChildren();
@@ -783,7 +790,7 @@ function render(){
  const q=$('q').value.trim().toLowerCase();
  const qDigits=q.replace(/\D/g,'');
  const filtered=d.r.filter(r=>{
-  if(job!=='Semua'&&String(r[1])!==job)return false;
+  if(job!=='Semua'&&String(r[1]||'').trim()!==job)return false;
   if(!q)return true;
   const hay=(String(r[3]||'')+' '+String(r[1]||'')+' '+jobLabel(r[1])+' '+String(r[2]||'')+' '+String(r[0]||'')).toLowerCase();
   if(hay.indexOf(q)>=0)return true;
