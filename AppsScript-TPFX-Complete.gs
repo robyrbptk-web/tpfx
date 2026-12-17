@@ -713,7 +713,7 @@ function ensureManager_(username, password, nama, role) {
 // API
 // ============================================================
 
-const API_VERSION = '2026-12-17-kepala-cabang-dari-aktivitas';
+const API_VERSION = '2026-12-17-kepala-cabang-dari-aktivitas-2';
 
 function doGet() {
   return out_({
@@ -1279,6 +1279,7 @@ function dashboardDM(t) {
       return {
         user: r[0],
         nama: r[2],
+        role: effectiveRoleOfRow_(r),
         team: teamOfRow_(r),
         state: {
           target: targetOverride === null ? (s.target || 10) : Number(targetOverride),
