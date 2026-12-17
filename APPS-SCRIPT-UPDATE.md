@@ -1646,3 +1646,10 @@ Di frontend (`index.html` dan `database.html`), Kepala Cabang diarahkan ke tampi
 - Pada tanggal terpilih, ditampilkan kartu **BDO tidak ada aktivitas** dengan nama BDO berwarna merah. Untuk tanggal hari ini, kartu juga menampilkan akumulasi hari beruntun tanpa aktivitas.
 - Nama BDO yang belum memiliki aktivitas hari ini diberi tanda merah dan badge **TIDAK ADA AKTIVITAS HARI INI** di kartu Dashboard Tim/Kinerja Sales, halaman detail BDO, dan daftar BDO tanpa aktivitas. Jumlah hari tanpa aktivitas dihitung beruntun sampai hari ini; jika BDO belum pernah punya aktivitas, perhitungan dibatasi oleh data lead paling awal (atau 1 hari bila belum ada data).
 - Perubahan ini hanya di `index.html`; tidak ada perubahan backend/skema sheet.
+
+## 16. Pantauan aktivitas tim untuk semua BDO
+
+- Endpoint baru `teamActivityMonitor(t)` dapat dipanggil semua akun aktif. Endpoint mengembalikan daftar BDO/Sales aktif satu tim (owner/Kepala Cabang melihat semua tim) berisi nama, tim, daftar timestamp aktivitas, dan timestamp data paling awal; detail lead, nomor HP, dan isi aktivitas tidak dikirim.
+- Di frontend, tab **Activity** milik BDO/Sales kini menampilkan kartu **Pantau Aktivitas Tim** di bagian atas: jumlah BDO yang tidak ada aktivitas hari ini, nama BDO bertanda merah dengan badge **TIDAK ADA AKTIVITAS HARI INI**, akumulasi hari tanpa aktivitas, serta pilihan periode **7/14/30 hari** untuk melihat tanggal-tanggal tanpa aktivitas (chip tanggal merah) dan jumlah hari aktif.
+- Tombol cepat **👥 Aktivitas Tim** ditambahkan di beranda BDO/Sales untuk membuka tampilan tersebut.
+- Versi API terbaru: `2026-12-17-pantau-aktivitas-bdo`. Tidak ada perubahan skema sheet, tetapi Apps Script perlu di-deploy ulang agar endpoint baru tersedia.

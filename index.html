@@ -3325,6 +3325,32 @@ border:1px solid #fecdca
 margin-top:0
 }
 
+.bdo-idle-dates{
+display:flex;
+flex-wrap:wrap;
+gap:6px;
+margin-top:6px
+}
+
+.bdo-idle-date{
+display:inline-flex;
+align-items:center;
+padding:3px 8px;
+border-radius:999px;
+background:#fee4e2;
+border:1px solid #fda29b;
+color:#b42318;
+font-size:11px;
+font-weight:700;
+white-space:nowrap
+}
+
+.team-monitor-days{
+margin-top:8px;
+padding-top:8px;
+border-top:1px dashed var(--line)
+}
+
 .dm-act-date-row{
 display:flex;
 align-items:flex-end;
@@ -3537,6 +3563,11 @@ leadView='mine',
 TEAM_LEADS=[],
 TEAM_LEADS_LOADING=false,
 TEAM_LEADS_ERROR='',
+TEAM_MONITOR=[],
+TEAM_MONITOR_LOADING=false,
+TEAM_MONITOR_ERROR='',
+TEAM_MONITOR_TS=0,
+teamMonPer=14,
 per='hari',
 USER='',
 TEAM_NAME='TPFX',
@@ -4405,6 +4436,11 @@ closeStoryViewer();
 hideStorySheet();
 endCall('logout');
 TEAM=[];
+TEAM_MONITOR=[];
+TEAM_MONITOR_LOADING=false;
+TEAM_MONITOR_ERROR='';
+TEAM_MONITOR_TS=0;
+teamMonPer=14;
 locStop(false);
 DM_LOC=[];
 DM_LOC_TS=0;
@@ -9932,6 +9968,10 @@ style="margin-top:10px"
 🔗 Posting Link
 </button>
 
+<button onclick="go('activity')">
+👥 Aktivitas Tim
+</button>
+
 <button onclick="go('leads','due')">
 📋 Follow Up
 </button>
@@ -10406,6 +10446,137 @@ lead
 // ACTIVITY PAGE
 // ============================================================
 
+function monitorShortDate(dateKey){
+return new Date(dateKey+'T00:00').toLocaleDateString(
+'id-ID',
+{
+weekday:'short',
+day:'numeric',
+month:'short'
+}
+);
+}
+
+function monitorDateRange(days){
+const out=[];
+for(let i=days-1;i>=0;i--){
+const d=new Date();
+d.setDate(d.getDate()-i);
+out.push(lday(d));
+}
+return out;
+}
+
+async function loadTeamActivityMonitor(){
+if(!TOK)return;
+const token=TOK;
+TEAM_MONITOR_LOADING=true;
+TEAM_MONITOR_ERROR='';
+try{
+const r=await rpc('teamActivityMonitor',token);
+if(TOK!=token)return;
+if(r&&r.err=='AUTH'){logout();return;}
+if(r&&r.err)throw new Error(typeof r.err=='string'?r.err:'Gagal memuat aktivitas tim');
+if(!r||!Array.isArray(r.rows))throw new Error('Data aktivitas tim tidak valid');
+TEAM_MONITOR=r.rows;
+TEAM_MONITOR_TS=Number(r.ts)||Date.now();
+}catch(e){
+if(TOK==token)TEAM_MONITOR_ERROR=String((e&&e.message)||e);
+}finally{
+if(TOK==token){
+TEAM_MONITOR_LOADING=false;
+if(tab=='activity')render();
+}
+}
+}
+
+function teamMonitorCard(item,days){
+const row=item.row||{};
+const idleToday=item.idleToday;
+const isMe=String(row.user||'').toLowerCase()==String(USER||'').toLowerCase();
+const teamPrefix=showsAllTeams()&&row.team?esc(row.team)+' · ':'';
+return `<div class="card${idleToday?' bdo-idle-card':''}" style="margin-top:8px">
+<div class="row sp">
+<div class="bdo-name-wrap">
+<b class="${idleToday?'bdo-idle-name':''}">${esc(row.nama||row.user||'BDO')}</b>
+${isMe?'<span class="mut">(Anda)</span>':''}
+${idleToday?'<span class="bdo-idle-badge">⛔ Tidak ada aktivitas hari ini</span>':''}
+</div>
+<span class="mut">${teamPrefix}${item.todayCount} aktivitas hari ini</span>
+</div>
+${idleToday?`<div class="bdo-idle-line">${esc(idleDaysText(item.idleDays))}</div>`:''}
+<div class="team-monitor-days">
+<div class="mut">Tanpa aktivitas ${days} hari terakhir (aktif ${item.activeDays}/${days} hari):</div>
+${item.noDays.length
+?`<div class="bdo-idle-dates">${[...item.noDays].reverse().map(d=>`<span class="bdo-idle-date">${esc(monitorShortDate(d))}</span>`).join('')}</div>`
+:'<div class="bdo-idle-line" style="color:var(--deal)">Aktif setiap hari dalam periode ini.</div>'}
+</div>
+</div>`;
+}
+
+function teamMonitorHtml(){
+const days=[7,14,30].includes(Number(teamMonPer))?Number(teamMonPer):14;
+const dateKeys=monitorDateRange(days);
+const today=iso(0);
+const items=TEAM_MONITOR.map(row=>{
+const acts=Array.isArray(row.acts)
+?row.acts.map(Number).filter(ts=>Number.isFinite(ts)&&ts>0)
+:[];
+const daySet=new Set(acts.map(ts=>lday(new Date(ts))));
+const todayCount=acts.filter(ts=>lday(new Date(ts))==today).length;
+const idleToday=todayCount==0;
+const actObjs=acts.map(ts=>({ts}));
+const idleDays=idleDaysForActs(
+actObjs,
+row.oldest?[{c:Number(row.oldest)}]:[]
+);
+const noDays=dateKeys.filter(d=>!daySet.has(d));
+return {
+row,
+idleToday,
+idleDays,
+todayCount,
+noDays,
+activeDays:days-noDays.length
+};
+});
+items.sort(
+(a,b)=>
+Number(b.idleToday)-Number(a.idleToday)||
+b.idleDays-a.idleDays||
+String(a.row.nama||'').localeCompare(String(b.row.nama||''),'id')
+);
+const idleCount=items.filter(x=>x.idleToday).length;
+const scope=showsAllTeams()?'semua tim':esc(TEAM_NAME);
+const header=`<div class="card" style="margin-top:14px">
+<div class="row sp">
+<div>
+<h2 style="margin:0">Pantau Aktivitas Tim</h2>
+<div class="mut">Lihat BDO yang tidak ada aktivitas dan tanggal tanpa aktivitas.</div>
+</div>
+<button class="btn sec" onclick="loadTeamActivityMonitor()" ${TEAM_MONITOR_LOADING?'disabled':''} aria-label="Muat ulang aktivitas tim">${TEAM_MONITOR_LOADING?'...':'↻'}</button>
+</div>
+<div class="chips" style="margin:10px 0 0">
+${[7,14,30].map(n=>`<button class="chip ${days==n?'on':''}" onclick="teamMonPer=${n};render()">${n} hari</button>`).join('')}
+</div>
+</div>`;
+if(TEAM_MONITOR_LOADING&&!TEAM_MONITOR.length){
+return `<div id="teamMonitorSection">${header}<div class="card empty" style="margin-top:10px">Memuat pantauan aktivitas tim...</div></div>`;
+}
+if(TEAM_MONITOR_ERROR&&!TEAM_MONITOR.length){
+return `<div id="teamMonitorSection">${header}<div class="card empty" style="margin-top:10px">Gagal memuat aktivitas tim: ${esc(TEAM_MONITOR_ERROR)}<div><button class="btn" style="margin-top:10px" onclick="loadTeamActivityMonitor()">Coba lagi</button></div></div></div>`;
+}
+const summary=`<div class="card${idleCount?' bdo-idle-card':''}" style="margin-top:10px">
+<b>${idleCount?'⛔ '+idleCount+' BDO tidak ada aktivitas hari ini':'✅ Semua BDO memiliki aktivitas hari ini'}</b>
+<div class="mut">${items.length} BDO/Sales aktif di ${scope}${TEAM_MONITOR_TS?' · diperbarui '+new Date(TEAM_MONITOR_TS).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}):''}</div>
+</div>`;
+const list=items.length
+?items.map(item=>teamMonitorCard(item,days)).join('')
+:'<div class="card empty" style="margin-top:10px">Belum ada akun BDO/Sales aktif.</div>';
+return `<div id="teamMonitorSection">${header}${TEAM_MONITOR_ERROR?`<div class="mut" style="margin-top:8px;color:var(--hot)">Gagal memperbarui: ${esc(TEAM_MONITOR_ERROR)}</div>`:''}${summary}${list}</div>`;
+}
+
+
 function activity(){
 
 const days=
@@ -10476,6 +10647,12 @@ return`
 <h1>
 Activity
 </h1>
+
+${teamMonitorHtml()}
+
+<h2 style="margin-top:18px">
+Aktivitas Saya
+</h2>
 
 <div class="chips">
 
@@ -14273,6 +14450,11 @@ if(f){
 flt=f;
 }
 
+if(t=='activity'){
+TEAM_MONITOR_LOADING=true;
+TEAM_MONITOR_ERROR='';
+}
+
 render();
 
 animateView();
@@ -14283,6 +14465,10 @@ loadSocialFeed();
 
 if(t=='chat'){
 loadChatContacts();
+}
+
+if(t=='activity'){
+loadTeamActivityMonitor();
 }
 
 scrollTo(

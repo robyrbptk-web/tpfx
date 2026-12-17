@@ -660,7 +660,7 @@ function ensureManager_(username, password, nama, role) {
 // API
 // ============================================================
 
-const API_VERSION = '2026-12-17-kepala-cabang-pengumuman';
+const API_VERSION = '2026-12-17-pantau-aktivitas-bdo';
 
 function doGet() {
   return out_({
@@ -687,6 +687,7 @@ function api_() {
     loadState: loadState,
     saveState: saveState,
     dashboardDM: dashboardDM,
+    teamActivityMonitor: teamActivityMonitor,
     uploadImg: uploadImg,
     uploadChatFile: uploadChatFile,
     listUsers: listUsers,
@@ -1235,6 +1236,98 @@ function dashboardDM(t) {
     });
 
   return { rows: rows };
+}
+
+
+// ============================================================
+// PANTAU AKTIVITAS TIM (SEMUA BDO)
+// ============================================================
+// Semua akun aktif dapat melihat BDO/Sales satu tim (server tetap
+// membatasi lintas tim; owner/Kepala Cabang melihat semua tim).
+// Hanya nama, tim, timestamp aktivitas, dan data paling awal yang
+// dikirim, tanpa detail lead, nomor HP, atau isi aktivitas.
+
+function teamActivityMonitor(t) {
+
+  const ctx = callerContext_(t);
+
+  if (!ctx) return { err: 'AUTH' };
+
+  const allTeams = ctx.rootOrKepala;
+
+  const ch = {};
+
+  data_()
+    .getDataRange()
+    .getValues()
+    .slice(1)
+    .forEach(r => {
+      const key = String(r[0] || '').trim().toLowerCase();
+      if (!key) return;
+      (ch[key] = ch[key] || []).push(r);
+    });
+
+  const rows = users_()
+    .getDataRange()
+    .getValues()
+    .slice(1)
+    .filter(r =>
+      String(r[3]).toUpperCase() == 'Y' &&
+      !isManagementRole_(r[4]) &&
+      (allTeams || accountInTeam_(r, ctx.team))
+    )
+    .map(r => {
+
+      const key = String(r[0] || '').trim().toLowerCase();
+
+      const json = (ch[key] || [])
+        .sort((a, b) => Number(a[1]) - Number(b[1]))
+        .map(x => String(x[2] || ''))
+        .join('');
+
+      let state = {};
+
+      try {
+        state = json ? JSON.parse(json) : {};
+      } catch (e) {
+        state = {};
+      }
+
+      const acts = Array.isArray(state.acts) ? state.acts : [];
+      const leads = Array.isArray(state.leads) ? state.leads : [];
+
+      const timestamps = [];
+      let oldest = null;
+
+      acts.forEach(a => {
+        const ts = Number(a && a.ts);
+        if (!Number.isFinite(ts) || ts <= 0) return;
+        timestamps.push(ts);
+        if (oldest === null || ts < oldest) oldest = ts;
+      });
+
+      leads.forEach(l => {
+        const c = Number(l && l.c);
+        if (Number.isFinite(c) && c > 0 && (oldest === null || c < oldest)) {
+          oldest = c;
+        }
+      });
+
+      return {
+        user: String(r[0] || ''),
+        nama: String(r[2] || r[0] || ''),
+        team: teamOfRow_(r),
+        acts: timestamps,
+        oldest: oldest
+      };
+
+    })
+    .sort((a, b) => String(a.nama || '').localeCompare(String(b.nama || ''), 'id'));
+
+  return {
+    rows: rows,
+    ts: Date.now()
+  };
 }
 
 
