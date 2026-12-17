@@ -3270,6 +3270,86 @@ cursor:pointer
 .story-bar.current i{animation:none!important;width:100%}
 }
 
+.bdo-idle-name{
+color:#d92d20!important
+}
+
+.bdo-idle-badge{
+display:inline-flex;
+align-items:center;
+gap:4px;
+margin-left:6px;
+padding:2px 8px;
+border-radius:999px;
+background:#fee4e2;
+border:1px solid #fda29b;
+color:#b42318;
+font-size:10px;
+font-weight:800;
+letter-spacing:.02em;
+text-transform:uppercase;
+white-space:nowrap;
+vertical-align:middle
+}
+
+.bdo-idle-line{
+margin-top:4px;
+color:#b42318;
+font-size:12px;
+font-weight:700
+}
+
+.bdo-idle-card{
+border-left:4px solid #d92d20!important
+}
+
+.bdo-idle-list{
+display:grid;
+gap:8px;
+margin-top:10px
+}
+
+.bdo-idle-item{
+display:flex;
+align-items:center;
+justify-content:space-between;
+gap:10px;
+flex-wrap:wrap;
+padding:8px 10px;
+border-radius:12px;
+background:#fff5f4;
+border:1px solid #fecdca
+}
+
+.bdo-idle-item .bdo-idle-line{
+margin-top:0
+}
+
+.dm-act-date-row{
+display:flex;
+align-items:flex-end;
+gap:8px;
+flex-wrap:wrap;
+margin-top:6px
+}
+
+.dm-act-date-row input[type=date]{
+flex:1 1 180px;
+min-width:0
+}
+
+.dm-act-date-row .btn{
+flex:none
+}
+
+.bdo-name-wrap{
+display:flex;
+align-items:center;
+gap:6px;
+flex-wrap:wrap;
+min-width:0
+}
+
 @media(prefers-reduced-motion:reduce){
 #app.view-in,.ov,.sheet,.nav button.on::before,.nav button .nav-badge,.chat-unread-badge,.btn::after,.social-post.is-announcement,.social-post.is-announcement::before,.social-post.is-announcement::after,.announcement-badge{animation:none!important}
 .toast{transition:none}
@@ -12037,7 +12117,8 @@ let TEAM=[],
 dmTab='dash',
 dmU='all',
 dmPer='hari',
-dmSt='all';
+dmSt='all',
+dmActDate='';
 
 
 async function loadTeam(){
@@ -12294,13 +12375,15 @@ Semua Sales
 </option>
 
 ${TEAM.map(
-m=>
-`<option
+m=>{
+const idle=idleDaysForActs(m.state.acts,m.state.leads);
+return `<option
 value="${esc(m.user)}"
 ${dmU==m.user?'selected':''}
 >
-${esc(m.nama)}
-</option>`
+${esc(m.nama)}${idle>0?' ⛔ '+idleDaysText(idle):''}
+</option>`;
+}
 ).join('')}
 
 </select>`;
@@ -12322,6 +12405,53 @@ const byFU=(a,b)=>
 .localeCompare(
 b.next||'9'
 );
+
+
+function activityDaySet(acts){
+const days=new Set();
+(acts||[]).forEach(a=>{
+const ts=Number(a&&a.ts);
+if(Number.isFinite(ts)&&ts>0)days.add(lday(new Date(ts)));
+});
+return days;
+}
+
+// Jumlah hari beruntun tanpa aktivitas sampai hari ini (termasuk hari ini).
+function idleDaysForActs(acts,leads){
+const days=activityDaySet(acts);
+const now=new Date();
+if(days.has(lday(now)))return 0;
+let earliest=null;
+if(!days.size){
+(leads||[]).forEach(l=>{
+const c=Number(l&&l.c);
+if(Number.isFinite(c)&&c>0&&(earliest===null||c<earliest))earliest=c;
+});
+if(earliest===null)return 1;
+}
+const cursor=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+const cap=365;
+const floorKey=earliest===null?null:lday(new Date(earliest));
+let count=0;
+while(count<cap&&!days.has(lday(cursor))){
+count++;
+if(floorKey&&lday(cursor)<=floorKey)break;
+cursor.setDate(cursor.getDate()-1);
+}
+return count||1;
+}
+
+function idleDaysText(days){
+const n=Math.max(0,Number(days)||0);
+return n>=365?'365+ hari tanpa aktivitas':n+' hari tanpa aktivitas';
+}
+
+function actsOnDate(acts,dateKey){
+return (acts||[]).some(a=>{
+const ts=Number(a&&a.ts);
+return Number.isFinite(ts)&&ts>0&&lday(new Date(ts))==dateKey;
+});
+}
 
 
 function tstat(m){
@@ -12367,6 +12497,9 @@ lday(
 new Date(a.ts)
 )==td
 ).length,
+
+idleDays:
+idleDaysForActs(A,L),
 
 newL:
 L.filter(
@@ -12561,12 +12694,14 @@ dmDays()
 )*
 100
 );
+const idle=
+x.idleDays>0;
 
 
 return`
 
 <div
-class="card"
+class="card${idle?' bdo-idle-card':''}"
 style="margin-bottom:8px"
 role="button"
 tabindex="0"
@@ -12575,15 +12710,20 @@ onclick="dmOpen('${esc(x.m.user)}')"
 
 <div class="row sp">
 
-<b>
+<div class="bdo-name-wrap">
+<b class="${idle?'bdo-idle-name':''}">
 ${esc(x.m.nama)}
 </b>
+${idle?'<span class="bdo-idle-badge">⛔ Tidak ada aktivitas hari ini</span>':''}
+</div>
 
 <span class="mut">
 ${showsAllTeams()&&x.m.team?esc(x.m.team)+' · ':''}${x.act} activity
 </span>
 
 </div>
+
+${idle?`<div class="bdo-idle-line">${esc(idleDaysText(x.idleDays))}</div>`:''}
 
 <div
 class="prog"
@@ -12813,20 +12953,26 @@ ${
 idle.length &&
 T.length
 ?`<div
-class="card"
-style="margin-top:10px;border-left:4px solid var(--warm)"
+class="card bdo-idle-card"
+style="margin-top:10px"
 >
 
 <b>
-Belum ada activity hari ini
+⛔ Tidak ada aktivitas hari ini (${idle.length})
 </b>
 
-<div class="mut">
-${idle
-.map(
-x=>esc(x.m.nama)
+<div class="bdo-idle-list">
+${[...idle]
+.sort(
+(a,b)=>b.idleDays-a.idleDays
 )
-.join(', ')}
+.map(
+x=>`<div class="bdo-idle-item">
+<span class="bdo-idle-name">${esc(x.m.nama)}</span>
+<span class="bdo-idle-line">${esc(idleDaysText(x.idleDays))}</span>
+</div>`
+)
+.join('')}
 </div>
 
 </div>`
@@ -12995,10 +13141,12 @@ onclick="dmU='all';render()"
 </button>
 
 <h1
+class="${x.idleDays>0?'bdo-idle-name':''}"
 style="margin-top:12px"
 >
 ${esc(x.m.nama)}
 </h1>
+${x.idleDays>0?`<div class="bdo-name-wrap" style="margin-top:6px"><span class="bdo-idle-badge" style="margin-left:0">⛔ Tidak ada aktivitas hari ini</span><span class="bdo-idle-line" style="margin-top:0">${esc(idleDaysText(x.idleDays))}</span></div>`:''}
 
 <div class="card" style="margin-top:12px">
 <b>Target aktivitas per hari</b>
@@ -13255,6 +13403,7 @@ L.length
 
 function dmActList(){
 const sn=dmSince();
+const dateKey=dmActDate;
 return TEAM
 .flatMap(
 m=>
@@ -13268,7 +13417,7 @@ u:m.user
 )
 .filter(
 a=>
-a.ts>=sn &&
+(dateKey?actsOnDate([a],dateKey):a.ts>=sn) &&
 (
 dmU=='all' ||
 a.u==dmU
@@ -13294,6 +13443,29 @@ function dmAkt(){
 
 const A=
 dmActList();
+const T=
+TEAM.map(
+tstat
+);
+const today=
+iso(0);
+const dateKey=
+dmActDate;
+const dateIdle=
+dateKey
+?T.filter(
+x=>
+!actsOnDate(x.A,dateKey) &&
+(
+dmU=='all' ||
+x.m.user==dmU
+)
+)
+:[];
+const dateIdleTitle=
+dateKey==today
+?'Tidak ada aktivitas hari ini'
+:'Tidak ada aktivitas pada '+fmt(dateKey);
 
 
 return`
@@ -13302,7 +13474,18 @@ return`
 Aktivitas Tim
 </h1>
 
-${perChips()}
+<div class="card" style="margin-top:10px">
+<b>Pantau aktivitas per tanggal</b>
+<div class="mut" style="margin-top:4px">Pilih tanggal untuk melihat aktivitas dan BDO yang tidak aktif pada tanggal tersebut.</div>
+<div class="dm-act-date-row">
+<input id="dmActDate" type="date" value="${esc(dmActDate)}" max="${today}" onchange="dmActDate=this.value;render()" aria-label="Tanggal aktivitas">
+<button class="btn sec" type="button" onclick="dmActDate='${today}';render()">Hari ini</button>
+${dmActDate?`<button class="btn sec" type="button" onclick="dmActDate='';render()">Semua periode</button>`:''}
+</div>
+<div class="mut" style="margin-top:6px">${dmActDate?'Menampilkan aktivitas tanggal '+fmt(dmActDate):'Mode periode: pilih Hari ini, Minggu ini, atau Bulan ini.'}</div>
+</div>
+
+${dmActDate?'':perChips()}
 
 ${bduSel()}
 
@@ -13321,7 +13504,7 @@ ${A.length}
 </b>
 
 <span class="mut">
-aktivitas ·
+aktivitas${dmActDate?' tanggal '+fmt(dmActDate):''} ·
 ${A.filter(
 a=>a.type=='post'
 ).length}
@@ -13333,6 +13516,11 @@ bukti screenshot
 </span>
 
 </div>
+
+${dateKey?`<div class="card bdo-idle-card" style="margin-top:10px">
+<b>⛔ ${dateIdleTitle} (${dateIdle.length})</b>
+${dateIdle.length?`<div class="bdo-idle-list">${[...dateIdle].sort((a,b)=>b.idleDays-a.idleDays).map(x=>`<div class="bdo-idle-item"><span class="bdo-idle-name">${esc(x.m.nama)}</span><span class="bdo-idle-line">${dateKey==today?esc(idleDaysText(x.idleDays)):'Tidak ada aktivitas pada tanggal ini'}</span></div>`).join('')}</div>`:'<div class="mut" style="margin-top:6px">Semua BDO memiliki aktivitas pada tanggal ini.</div>'}
+</div>`:''}
 
 
 <div
@@ -13350,7 +13538,7 @@ dmActRow
 )
 .join('')
 ||
-'<div class="empty">Belum ada aktivitas pada periode ini.</div>'
+`<div class="empty">Belum ada aktivitas${dmActDate?' pada tanggal '+fmt(dmActDate):' pada periode ini'}.</div>`
 }
 
 </div>
@@ -14040,6 +14228,7 @@ class="${dmTab==n[0]?'on':''}"
 onclick="
 dmU='all';
 dmTab='${n[0]}';
+${n[0]=='akt'?'dmActDate=iso(0);':''}
 if('${n[0]}'=='database'){window.location.href='database.html';return;}
 render();
 ${n[0]=='feed'?'loadSocialFeed();':''}

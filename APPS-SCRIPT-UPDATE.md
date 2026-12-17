@@ -1639,3 +1639,10 @@ Di frontend (`index.html` dan `database.html`), Kepala Cabang diarahkan ke tampi
 - `feedAllowedKeys_` membuat pengumuman Kepala Cabang/owner terlihat lintas tim; interaksi suka/komentar/semat juga memakai daftar akses yang sama. Tampilan feed Kepala Cabang mencakup semua tim.
 - `createPost` mengirim web push pengumuman ke semua akun aktif satu tim (BM/DM) atau seluruh akun aktif (Kepala Cabang/owner). `chatNotificationSummary` kini juga mengembalikan `announcement` terbaru agar aplikasi yang sedang terbuka menampilkan notifikasi lokal dan memuat ulang feed.
 - Versi API terbaru: `2026-12-17-kepala-cabang-pengumuman`. Tidak ada perubahan skema sheet.
+
+## 15. Pantau aktivitas per tanggal dan penanda BDO tidak aktif
+
+- Tab **Aktivitas** untuk BM/DM/Kepala Cabang kini memiliki pemilih tanggal (`dmActDate`). Saat tab dibuka, default menampilkan aktivitas hari ini; pengguna dapat memilih tanggal lain atau menekan **Semua periode** untuk kembali memakai chip Hari ini/Minggu ini/Bulan ini. Ekspor CSV/Excel mengikuti filter tanggal dan BDO yang aktif.
+- Pada tanggal terpilih, ditampilkan kartu **BDO tidak ada aktivitas** dengan nama BDO berwarna merah. Untuk tanggal hari ini, kartu juga menampilkan akumulasi hari beruntun tanpa aktivitas.
+- Nama BDO yang belum memiliki aktivitas hari ini diberi tanda merah dan badge **TIDAK ADA AKTIVITAS HARI INI** di kartu Dashboard Tim/Kinerja Sales, halaman detail BDO, dan daftar BDO tanpa aktivitas. Jumlah hari tanpa aktivitas dihitung beruntun sampai hari ini; jika BDO belum pernah punya aktivitas, perhitungan dibatasi oleh data lead paling awal (atau 1 hari bila belum ada data).
+- Perubahan ini hanya di `index.html`; tidak ada perubahan backend/skema sheet.
