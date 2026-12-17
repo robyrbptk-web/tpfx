@@ -1673,3 +1673,12 @@ Di frontend (`index.html` dan `database.html`), Kepala Cabang diarahkan ke tampi
 - BDO yang ditandai sakit/izin hari ini tidak masuk hitungan **“Tidak ada aktivitas hari ini”** di Dashboard Tim, Kinerja Sales, halaman detail BDO, Pantau Aktivitas Tim, maupun filter tanggal di tab Aktivitas. Kartu dan namanya memakai badge **Sakit** (kuning) atau **Izin** (biru), bukan merah. Tanggal dalam rentang sakit/izin juga ditampilkan sebagai chip tersendiri di Pantau Aktivitas Tim dan tidak dihitung sebagai hari tanpa aktivitas.
 - Status otomatis tidak aktif setelah tanggal selesai; tidak mengubah data aktivitas/lead dan tidak memengaruhi target. Ekspor rekap tim menambahkan kolom **Status hari ini**.
 - Versi API terbaru: `2026-12-17-status-sakit-izin-bdo`. Sheet `BdoStatus` dibuat otomatis saat pertama dipakai; Apps Script perlu di-deploy ulang sebagai versi baru.
+
+## 19. Detail tanggal tanpa aktivitas dan grafik per BDO
+
+- Teks **�X hari tanpa aktivitas** pada daftar **Tidak ada aktivitas hari ini** di Dashboard Tim, kartu Kinerja Sales, detail BDO, dan Pantau Aktivitas Tim kini dapat diklik (juga bisa difokuskan dengan keyboard lalu Enter/Spasi).
+- Klik membuka modal detail BDO berisi:
+  - ringkasan jumlah hari beruntun tanpa upload aktivitas, tanggal aktivitas terakhir, total aktivitas, jumlah hari aktif, dan jumlah tanggal tanpa aktivitas;
+  - grafik batang aktivitas **14 / 30 / 60 / 90 hari terakhir** (default 30 hari): hijau = ada aktivitas, merah = tidak ada upload, kuning = sakit/izin;
+  - daftar tanggal tanpa upload aktivitas dikelompokkan per bulan (hingga 365 hari terakhir), serta blok terpisah untuk tanggal sakit/izin yang tidak dihitung sebagai tanpa aktivitas.
+- Data diambil dari `TEAM` (dashboard manager) atau `TEAM_MONITOR` (tab Activity), sehingga tidak perlu endpoint atau perubahan Apps Script. Cukup deploy ulang frontend (`index.html`) ke Vercel; API version tetap `2026-12-17-status-sakit-izin-bdo`.
