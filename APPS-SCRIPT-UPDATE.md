@@ -1653,3 +1653,11 @@ Di frontend (`index.html` dan `database.html`), Kepala Cabang diarahkan ke tampi
 - Di frontend, tab **Activity** milik BDO/Sales kini menampilkan kartu **Pantau Aktivitas Tim** di bagian atas: jumlah BDO yang tidak ada aktivitas hari ini, nama BDO bertanda merah dengan badge **TIDAK ADA AKTIVITAS HARI INI**, akumulasi hari tanpa aktivitas, serta pilihan periode **7/14/30 hari** untuk melihat tanggal-tanggal tanpa aktivitas (chip tanggal merah) dan jumlah hari aktif.
 - Tombol cepat **👥 Aktivitas Tim** ditambahkan di beranda BDO/Sales untuk membuka tampilan tersebut.
 - Versi API terbaru: `2026-12-17-pantau-aktivitas-bdo`. Tidak ada perubahan skema sheet, tetapi Apps Script perlu di-deploy ulang agar endpoint baru tersedia.
+
+## 17. Kepala Cabang dikecualikan dari aktivitas dan lokasi
+
+- Role kini dinormalisasi di backend dan frontend: penulisan seperti `Kepala Cabang`, `KEPALA CABANG`, atau spasi berlebih tetap dikenali sebagai `KEPALA_CABANG`. Dengan begitu akun Kepala Cabang selalu memakai menu manager, tidak bisa mengunggah aktivitas, dan tidak masuk daftar BDO/Sales.
+- `dashboardDM`, `teamActivityMonitor`, `teamLocations`, `activeBdos_`, `teamLeads`, dan feed aktivitas kini sama-sama mengecualikan akun manajemen (`BM`, `DM`, `KEPALA_CABANG`) serta akun owner (`TEAM_ROOT_USERS`). Kepala Cabang tidak lagi muncul di pemantauan aktivitas, laporan aktivitas, pilihan target/reset BDO, peta lokasi BDO, atau sebagai pengunggah aktivitas di feed.
+- Sebagai pengaman tambahan, akun Kepala Cabang dapat dikenali dari nama/username melalui Script Property `TEAM_KEPALA_CABANG_USERS` (pisahkan dengan koma). Jika properti belum diisi, default-nya mengenali `lili`, `liliurianto`, dan `lili urianto` sebagai Kepala Cabang meskipun sel role di sheet belum ditulis `KEPALA_CABANG`.
+- Field `role` ikut dikirim pada respons `teamActivityMonitor`, dan frontend menyaring ulang baris manajemen sebagai lapisan pengaman.
+- Versi API terbaru: `2026-12-17-kepala-cabang-dari-aktivitas`. Tidak ada perubahan skema sheet; Apps Script perlu di-deploy ulang sebagai versi baru.

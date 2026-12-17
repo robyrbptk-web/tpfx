@@ -3699,14 +3699,20 @@ let TOK='',
 t,
 ROLE='';
 
+function normalizeRole(role){
+const raw=String(role==null?'':role).trim().toUpperCase().replace(/[\s-]+/g,'_');
+if(raw=='KEPALACABANG')return 'KEPALA_CABANG';
+return raw||'BDO';
+}
+
 // Kepala Cabang memakai menu manager yang sama dengan BM/DM, tetapi melihat
 // seluruh tim seperti owner. Helper ini menjaga semua pengecekan role seragam.
 function isKepalaCabangRole(){
-return String(ROLE||'').toUpperCase()=='KEPALA_CABANG';
+return normalizeRole(ROLE)=='KEPALA_CABANG';
 }
 
 function isManagerRole(){
-return ['BM','DM','KEPALA_CABANG'].includes(String(ROLE||'').toUpperCase());
+return ['BM','DM','KEPALA_CABANG'].includes(normalizeRole(ROLE));
 }
 
 function showsAllTeams(){
@@ -3714,13 +3720,13 @@ return !!TEAM_ROOT||isKepalaCabangRole();
 }
 
 function roleMarkClass(role){
-const key=String(role||'').toLowerCase();
+const key=normalizeRole(role).toLowerCase();
 return key=='bm'?'bm':key=='dm'?'dm':key=='kepala_cabang'?'kc':'other';
 }
 
 // Hanya postingan DM, BM, dan Kepala Cabang yang tampil sebagai pengumuman.
 function isAnnouncementRole(role){
-return ['BM','DM','KEPALA_CABANG'].includes(String(role||'').toUpperCase());
+return ['BM','DM','KEPALA_CABANG'].includes(normalizeRole(role));
 }
 
 function isAnnouncementItem(item){
@@ -4051,8 +4057,7 @@ S.name ||
 
 
 ROLE=
-r.role ||
-'BDO';
+normalizeRole(r.role || 'BDO');
 TEAM_NAME=String(r.team||'TPFX');
 TEAM_ROOT=!!r.root;
 PROFILE_PHOTO=String(r.photoUrl||'');
@@ -10072,7 +10077,7 @@ ${phone?`<a class="btn wa" href="${esc(wa(phone,{nama:l.name,bdo:l.owner||S.name
 
 function leads(){
 
-const canViewTeam=['BDO','SALES'].includes(String(ROLE).toUpperCase());
+const canViewTeam=['BDO','SALES'].includes(normalizeRole(ROLE));
 
 if(leadView=='team'&&canViewTeam){
 
@@ -10518,7 +10523,9 @@ function teamMonitorHtml(){
 const days=[7,14,30].includes(Number(teamMonPer))?Number(teamMonPer):14;
 const dateKeys=monitorDateRange(days);
 const today=iso(0);
-const items=TEAM_MONITOR.map(row=>{
+const items=TEAM_MONITOR
+.filter(row=>!row.role||!['BM','DM','KEPALA_CABANG'].includes(normalizeRole(row.role)))
+.map(row=>{
 const acts=Array.isArray(row.acts)
 ?row.acts.map(Number).filter(ts=>Number.isFinite(ts)&&ts>0)
 :[];

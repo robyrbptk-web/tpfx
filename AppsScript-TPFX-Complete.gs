@@ -68,11 +68,63 @@ function isRootManager_(username) {
     .filter(Boolean).indexOf(key) >= 0;
 }
 
+// Role di sheet bisa ditulis "Kepala Cabang", "KEPALA CABANG", atau ada spasi
+// berlebih. Semua pengecekan memakai bentuk kanonik agar tidak salah deteksi.
+function normalizeRole_(value) {
+  const raw = String(value == null ? '' : value)
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_');
+  if (raw == 'KEPALACABANG') return 'KEPALA_CABANG';
+  return raw || 'BDO';
+}
+
+function roleOfRow_(row) {
+  return normalizeRole_(row && row[4]);
+}
+
+let KEPALA_CABANG_ALIAS_CACHE_ = null;
+
+function kepalaCabangAliasKeys_() {
+  if (KEPALA_CABANG_ALIAS_CACHE_ !== null) return KEPALA_CABANG_ALIAS_CACHE_;
+  const raw = PropertiesService.getScriptProperties()
+    .getProperty('TEAM_KEPALA_CABANG_USERS');
+  const fallback = 'lili,liliurianto,lili urianto';
+  KEPALA_CABANG_ALIAS_CACHE_ = String(raw == null ? fallback : raw)
+    .split(',')
+    .map(v => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ''))
+    .filter(Boolean);
+  return KEPALA_CABANG_ALIAS_CACHE_;
+}
+
+function identityKey_(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+function isKepalaCabangRow_(row) {
+  if (!row) return false;
+  if (roleOfRow_(row) == 'KEPALA_CABANG') return true;
+  const aliases = kepalaCabangAliasKeys_();
+  if (!aliases.length) return false;
+  const candidates = [identityKey_(row[0]), identityKey_(row[2])].filter(Boolean);
+  return aliases.some(alias => candidates.some(c =>
+    c == alias || (alias.length >= 8 && c.indexOf(alias) >= 0)
+  ));
+}
+
+function effectiveRoleOfRow_(row) {
+  if (!row) return 'BDO';
+  const role = roleOfRow_(row);
+  if (role == 'KEPALA_CABANG') return role;
+  if (isKepalaCabangRow_(row)) return 'KEPALA_CABANG';
+  return role;
+}
+
 // Kepala Cabang memakai menu manager yang sama dengan BM/DM, tetapi melihat
 // seluruh tim (seperti owner) alih-alih hanya timnya sendiri.
 function isKepalaCabang_(username) {
   const row = findUser_(username);
-  return !!row && String(row[4] || '').toUpperCase() == 'KEPALA_CABANG';
+  return !!row && effectiveRoleOfRow_(row) == 'KEPALA_CABANG';
 }
 
 function isRootOrKepalaCabang_(username) {
@@ -112,7 +164,7 @@ function teamRecipients_(team) {
 // Postingan BM/DM/Kepala Cabang (dan owner) adalah pengumuman manajemen.
 // Pengumuman Kepala Cabang/owner terlihat oleh semua tim, bukan hanya timnya.
 function isManagementRole_(role) {
-  return ['BM', 'DM', 'KEPALA_CABANG'].includes(String(role || '').toUpperCase());
+  return ['BM', 'DM', 'KEPALA_CABANG'].includes(normalizeRole_(role));
 }
 
 function feedAllowedKeys_(account) {
@@ -122,7 +174,7 @@ function feedAllowedKeys_(account) {
   users_().getDataRange().getValues().slice(1).forEach(r => {
     if (String(r[3]).toUpperCase() != 'Y') return;
     const isGlobalManager = isRootManager_(r[0]) ||
-      String(r[4] || '').toUpperCase() == 'KEPALA_CABANG';
+      effectiveRoleOfRow_(r) == 'KEPALA_CABANG';
     if (!allTeams && !isGlobalManager) return;
     const key = String(r[0] || '').toLowerCase();
     if (key) allowed[key] = true;
@@ -161,11 +213,12 @@ function callerContext_(t) {
   const account = findUser_(username);
   if (!account) return null;
   const root = isRootManager_(account[0]);
-  const kepala = String(account[4] || '').toUpperCase() == 'KEPALA_CABANG';
+  const role = effectiveRoleOfRow_(account);
+  const kepala = role == 'KEPALA_CABANG';
   return {
     username: String(account[0]),
     account: account,
-    role: String(account[4] || 'BDO').toUpperCase(),
+    role: role,
     team: teamOfRow_(account),
     teamKey: teamKey_(teamOfRow_(account)),
     root: root,
@@ -652,7 +705,7 @@ function ensureManager_(username, password, nama, role) {
   // Pertahankan nama yang telah diubah oleh pemilik akun.
   // Setup hanya memastikan akun aktif dan role tetap benar.
   sh.getRange(r.idx, 4).setValue('Y');
-  sh.getRange(r.idx, 5).setValue(String(role).toUpperCase());
+  sh.getRange(r.idx, 5).setValue(normalizeRole_(role));
 }
 
 
@@ -660,7 +713,7 @@ function ensureManager_(username, password, nama, role) {
 // API
 // ============================================================
 
-const API_VERSION = '2026-12-17-pantau-aktivitas-bdo';
+const API_VERSION = '2026-12-17-kepala-cabang-dari-aktivitas';
 
 function doGet() {
   return out_({
@@ -858,7 +911,7 @@ function role_(t) {
 
   const r = findUser_(u);
 
-  return r ? String(r[4] || 'BDO').toUpperCase() : null;
+  return r ? effectiveRoleOfRow_(r) : null;
 }
 
 
@@ -873,7 +926,7 @@ function ensureUser_(username, password, nama, role, team) {
     hash_(username, password),
     String(nama).trim(),
     'Y',
-    String(role).toUpperCase(),
+    normalizeRole_(role),
     '',
     teamLabel_(team)
   ]);
@@ -984,7 +1037,7 @@ function loadState(t) {
       state: state,
       name: me[2],
       user: u,
-      role: String(me[4] || 'BDO').toUpperCase(),
+      role: effectiveRoleOfRow_(me),
       team: teamOfRow_(me),
       root: isRootManager_(u),
       teams: isRootOrKepalaCabang_(u) ? teamList_() : [],
@@ -1036,7 +1089,7 @@ function saveState(t, json) {
 
   // Kepala Cabang hanya mengawasi; tidak boleh mencatat/mengunggah aktivitas.
   const account = findUser_(u);
-  if (account && String(account[4] || '').toUpperCase() == 'KEPALA_CABANG') {
+  if (account && effectiveRoleOfRow_(account) == 'KEPALA_CABANG') {
     const current = loadState(t);
     parsed.acts = current && current.state && Array.isArray(current.state.acts)
       ? current.state.acts
@@ -1201,7 +1254,8 @@ function dashboardDM(t) {
     .slice(1)
     .filter(r =>
       String(r[3]).toUpperCase() == 'Y' &&
-      !['BM', 'DM', 'KEPALA_CABANG'].includes(String(r[4]).toUpperCase()) &&
+      !isRootManager_(r[0]) &&
+      !isManagementRole_(effectiveRoleOfRow_(r)) &&
       (rootOrKepala || accountInTeam_(r, team))
     )
     .map(r => {
@@ -1273,7 +1327,8 @@ function teamActivityMonitor(t) {
     .slice(1)
     .filter(r =>
       String(r[3]).toUpperCase() == 'Y' &&
-      !isManagementRole_(r[4]) &&
+      !isRootManager_(r[0]) &&
+      !isManagementRole_(effectiveRoleOfRow_(r)) &&
       (allTeams || accountInTeam_(r, ctx.team))
     )
     .map(r => {
@@ -1316,6 +1371,7 @@ function teamActivityMonitor(t) {
       return {
         user: String(r[0] || ''),
         nama: String(r[2] || r[0] || ''),
+        role: effectiveRoleOfRow_(r),
         team: teamOfRow_(r),
         acts: timestamps,
         oldest: oldest
@@ -1458,7 +1514,8 @@ function teamLocations(t) {
     .slice(1)
     .filter(r =>
       String(r[3]).toUpperCase() == 'Y' &&
-      ['BM', 'DM'].indexOf(String(r[4]).toUpperCase()) < 0 &&
+      !isRootManager_(r[0]) &&
+      !isManagementRole_(effectiveRoleOfRow_(r)) &&
       (ctx.rootOrKepala || accountInTeam_(r, ctx.team))
     )
     .map(r => {
@@ -1505,7 +1562,7 @@ function listUsers(t) {
     .map(x => ({
       username: String(x[0]),
       nama: String(x[2]),
-      role: String(x[4] || 'BDO').toUpperCase(),
+      role: effectiveRoleOfRow_(x),
       photoUrl: String(x[5] || ''),
       team: teamOfRow_(x)
     }));
@@ -1529,7 +1586,7 @@ function createUser(t, username, password, nama, role, team) {
   username = String(username || '').trim();
   password = String(password || '');
   nama = String(nama || '').trim();
-  role = String(role || 'BDO').toUpperCase();
+  role = normalizeRole_(role || 'BDO');
 
   if (!username || !nama || !password) {
     return { err: 'Data akun belum lengkap' };
@@ -1637,7 +1694,7 @@ function resetBDOPassword(t, username, newPassword) {
 
     const target = findUser_(username);
 
-    if (!target || String(target[4]).toUpperCase() != 'BDO') {
+    if (!target || effectiveRoleOfRow_(target) != 'BDO') {
       return { err: 'Akun BDO tidak ditemukan atau tidak aktif' };
     }
 
@@ -1703,7 +1760,7 @@ function updateBDOTarget(t, username, targetValue) {
 
     const account = findUser_(username);
 
-    if (!account || String(account[4]).toUpperCase() != 'BDO') {
+    if (!account || effectiveRoleOfRow_(account) != 'BDO') {
       return { err: 'Akun BDO tidak ditemukan atau tidak aktif' };
     }
 
@@ -2114,7 +2171,7 @@ function storageReport(t) {
 
   if (!me) return { err: 'AUTH' };
 
-  const role = String(me[4] || '').toUpperCase();
+  const role = roleOfRow_(me);
 
   if (role != 'BM' && role != 'DM') {
     return { err: 'Hanya manager yang dapat memeriksa kapasitas database' };
@@ -2349,7 +2406,7 @@ function storageCleanup(t) {
 
   if (!me) return { err: 'AUTH' };
 
-  const role = String(me[4] || '').toUpperCase();
+  const role = roleOfRow_(me);
 
   if (role != 'BM' && role != 'DM') {
     return { err: 'Hanya manager yang dapat merapikan database' };
@@ -2419,7 +2476,7 @@ function activeBdos_(team) {
   return users_().getDataRange().getValues().slice(1)
     .filter(r =>
       String(r[3]).toUpperCase() == 'Y' &&
-      String(r[4]).toUpperCase() == 'BDO' &&
+      effectiveRoleOfRow_(r) == 'BDO' &&
       (!wanted || teamKey_(teamOfRow_(r)) == wanted)
     )
     .map(r => ({
@@ -2500,7 +2557,7 @@ function importContacts(t, group, rows) {
   const session = loadState(t);
   if (!session || session.err) return { err: session.err || 'AUTH' };
 
-  const role = String(session.role || '').toUpperCase();
+  const role = normalizeRole_(session.role);
   if (role != 'BM' && role != 'DM' && !isRootOrKepalaCabang_(session.user)) {
     return { err: 'Impor kontak hanya untuk akun manager (BM/DM/Kepala Cabang)' };
   }
@@ -2515,7 +2572,7 @@ function importPhoneContacts(t, group, rows) {
   const session = loadState(t);
   if (!session || session.err) return { err: session.err || 'AUTH' };
 
-  const role = String(session.role || '').toUpperCase();
+  const role = normalizeRole_(session.role);
   if (role != 'BM' && role != 'DM' && role != 'BDO' && role != 'KEPALA_CABANG') {
     return { err: 'Akun ini tidak dapat mengimpor kontak' };
   }
@@ -2698,7 +2755,7 @@ function contactByPhone_(sheet, phone, team) {
 
 function canManageContact_(session, record) {
   if (!record) return false;
-  const role = String(session.role || '').toUpperCase();
+  const role = normalizeRole_(session.role);
   if (teamKey_(record.team) != teamKey_(session.team)) return false;
   if (role == 'BM' || role == 'DM' || role == 'KEPALA_CABANG') return true;
   return String(record.assignedTo || '').toLowerCase() ==
@@ -2800,7 +2857,7 @@ function databaseData(t) {
       u: bdo.username,
       r: rowsByKey[bdo.key]
     })),
-    role: String(session.role || 'BDO').toUpperCase(),
+    role: normalizeRole_(session.role || 'BDO'),
     user: String(session.user || ''),
     name: String(session.name || ''),
     team: String(session.team || DEFAULT_TEAM),
@@ -2867,7 +2924,7 @@ function addContactToPipeline(t, phone) {
 
   if (!session || session.err) return { err: session.err || 'AUTH' };
 
-  const role = String(session.role || '').toUpperCase();
+  const role = normalizeRole_(session.role);
 
   if (role != 'BDO') {
     return { err: 'Pipeline hanya untuk akun BDO pemilik kontak' };
@@ -2979,7 +3036,7 @@ function teamLeads(t) {
   const caller = username && findUser_(username);
   if (!caller) return { err: 'AUTH' };
 
-  const callerRole = String(caller[4] || '').toUpperCase();
+  const callerRole = effectiveRoleOfRow_(caller);
   const rootOrKepala = isRootOrKepalaCabang_(username);
   if (callerRole != 'BDO' && callerRole != 'SALES' && !rootOrKepala) {
     return { err: 'Akses ditolak' };
@@ -2987,8 +3044,9 @@ function teamLeads(t) {
 
   const owners = {};
   users_().getDataRange().getValues().slice(1).forEach(r => {
-    const role = String(r[4] || '').toUpperCase();
+    const role = effectiveRoleOfRow_(r);
     if (String(r[3]).toUpperCase() == 'Y' &&
+        !isRootManager_(r[0]) &&
         (role == 'BDO' || role == 'SALES') &&
         (rootOrKepala || accountInTeam_(r, teamOfRow_(caller)))) {
       owners[String(r[0]).toLowerCase()] = String(r[2] || r[0]);
@@ -3064,7 +3122,7 @@ function socialUsers_(team) {
     if (wanted && teamKey_(teamOfRow_(r)) != wanted) return;
     users[key] = {
       nama: String(r[2] || r[0]),
-      role: String(r[4] || 'BDO').toUpperCase(),
+      role: effectiveRoleOfRow_(r),
       photoUrl: String(r[5] || ''),
       bio: String(r[7] || ''),
       wa: String(r[8] || '')
@@ -3133,10 +3191,10 @@ function enrichPosts_(rows, viewer, team) {
   const profiles = socialUsers_(null);
   return rows.map(post => {
     const profile = profiles[String(post.username).toLowerCase()] || {};
-    const role = String(profile.role || '').toUpperCase();
+    const role = normalizeRole_(profile.role);
     return Object.assign({}, post, {
       nama: post.nama || profile.nama || post.username,
-      role: profile.role || '',
+      role: role,
       profilePhoto: profile.photoUrl || '',
       likes: likes[post.id] || 0,
       liked: !!liked[post.id],
@@ -3192,7 +3250,7 @@ function socialFeed(t) {
       if (!ts || ts < since) return;
       const profile = activeUsers[key];
       if (!profile) return;
-      if (String(profile.role || '').toUpperCase() == 'KEPALA_CABANG') return;
+      if (isManagementRole_(profile.role)) return;
       feed.push({
         id: 'activity-' + key + '-' + String(activity.id || ts),
         username: savedRows[0][0],
@@ -3252,7 +3310,7 @@ function createPost(t, text, imageUrl) {
 
   // Postingan BM/DM/Kepala Cabang adalah pengumuman: kirim push ke semua bawahan aktif.
   // BM/DM menjangkau timnya sendiri, Kepala Cabang/owner menjangkau semua tim.
-  const accountRole = String(account[4] || '').toUpperCase();
+  const accountRole = effectiveRoleOfRow_(account);
   const announcementAll = isRootOrKepalaCabang_(account[0]);
   if (isManagementRole_(accountRole) || announcementAll) {
     const recipients = (announcementAll
@@ -3345,7 +3403,7 @@ function togglePostPin(t, postId) {
   const username = user_(t);
   const account = username && findUser_(username);
   if (!account) return { err: 'AUTH' };
-  if (!['BM', 'DM'].includes(String(account[4]).toUpperCase()) &&
+  if (!isManagementRole_(effectiveRoleOfRow_(account)) &&
       !isRootOrKepalaCabang_(account[0])) {
     return { err: 'Hanya BM/DM/Kepala Cabang yang dapat menyematkan postingan' };
   }
@@ -3566,7 +3624,7 @@ function chatContacts(t) {
     contacts[other.toLowerCase()] = {
       username: other,
       nama: String(r[2] || other),
-      role: String(r[4] || 'BDO').toUpperCase(),
+      role: effectiveRoleOfRow_(r),
       photoUrl: String(r[5] || ''),
       bio: String(r[7] || ''),
       wa: String(r[8] || ''),
@@ -4177,7 +4235,7 @@ function latestAnnouncement_(ctx) {
     const author = String(post.username || '');
     if (author.toLowerCase() == me) return;
     const profile = profiles[author.toLowerCase()] || {};
-    const role = String(profile.role || '').toUpperCase();
+    const role = normalizeRole_(profile.role);
     if (!isAnnouncementAuthor_(author, role)) return;
     const ts = Number(post.ts) || 0;
     if (!latest || ts > latest.ts) {

@@ -458,7 +458,8 @@ main{padding:16px 12px calc(38px + env(safe-area-inset-bottom,0px))}
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 let DATA=[],ROLE='',TOTAL=0,MY_USER='',MY_NAME='',SERVER_STATUS=false,ROOT=false;
-function isManagerRole(){return ROLE==='BM'||ROLE==='DM'||ROLE==='KEPALA_CABANG';}
+function normalizeRole(role){const raw=String(role==null?'':role).trim().toUpperCase().replace(/[\s-]+/g,'_');return raw==='KEPALACABANG'?'KEPALA_CABANG':(raw||'BDO');}
+function isManagerRole(){return ['BM','DM','KEPALA_CABANG'].includes(normalizeRole(ROLE));}
 let cur=0,job='Semua',PAGE=60,allowItemAnim=true,mem={},OVR={};
 const ST=[
  {k:'new',t:'Belum dihubungi'},
@@ -699,7 +700,7 @@ async function loadDatabase(){
    });
   });
   DATA=result.rows;
-  ROLE=String(result.role||'').toUpperCase();
+  ROLE=normalizeRole(result.role||'BDO');
   TOTAL=Number(result.total)||DATA.reduce((n,d)=>n+d.r.length,0);
   MY_USER=String(result.user||'').toLowerCase();
   MY_NAME=String(result.name||'').trim();
