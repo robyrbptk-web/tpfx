@@ -713,7 +713,7 @@ function ensureManager_(username, password, nama, role) {
 // API
 // ============================================================
 
-const API_VERSION = '2026-12-17-kepala-cabang-dari-aktivitas-2';
+const API_VERSION = '2026-12-17-status-sakit-izin-bdo';
 
 function doGet() {
   return out_({
@@ -747,6 +747,8 @@ function api_() {
     createUser: createUser,
     resetBDOPassword: resetBDOPassword,
     updateBDOTarget: updateBDOTarget,
+    setBdoStatus: setBdoStatus,
+    clearBdoStatus: clearBdoStatus,
     shareLocation: shareLocation,
     clearLocation: clearLocation,
     teamLocations: teamLocations,
@@ -1033,17 +1035,20 @@ function loadState(t) {
     const targetOverride = PropertiesService.getScriptProperties()
       .getProperty(activityTargetKey_(u));
 
+    const meRole = effectiveRoleOfRow_(me);
+
     return {
       state: state,
       name: me[2],
       user: u,
-      role: effectiveRoleOfRow_(me),
+      role: meRole,
       team: teamOfRow_(me),
       root: isRootManager_(u),
       teams: isRootOrKepalaCabang_(u) ? teamList_() : [],
       target: targetOverride === null
         ? (state && state.target || 10)
         : Number(targetOverride),
+      leave: isManagementRole_(meRole) ? null : bdoStatusFor_(me[0]),
       photoUrl: String(me[5] || ''),
       bio: String(me[7] || ''),
       wa: String(me[8] || '')
@@ -1213,6 +1218,201 @@ function writeStateRows_(u, parsed) {
 
 
 // ============================================================
+// STATUS SAKIT / IZIN BDO
+// ============================================================
+// Ditandai oleh BM/DM/Kepala Cabang. Disimpan satu baris per BDO di
+// sheet BdoStatus; status aktif jika tanggal berada pada rentang
+// start..end. Status tidak menambah aktivitas apa pun.
+
+const BDO_STATUS_HEADERS = [
+  'username', 'type', 'note', 'start', 'end', 'by', 'byName', 'ts'
+];
+const BDO_STATUS_TYPES = ['sakit', 'izin'];
+
+function bdoStatusSheet_() {
+  return sheetEnsure_('BdoStatus', BDO_STATUS_HEADERS);
+}
+
+function bdoDateKey_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  }
+  const s = String(value || '').trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y ||
+      dt.getUTCMonth() !== mo - 1 ||
+      dt.getUTCDate() !== d) return '';
+  return s;
+}
+
+function bdoStatusType_(value) {
+  const s = String(value || '').trim().toLowerCase();
+  return BDO_STATUS_TYPES.indexOf(s) >= 0 ? s : '';
+}
+
+function bdoStatusFromRow_(row) {
+  if (!row) return null;
+  const type = bdoStatusType_(row[1]);
+  const start = bdoDateKey_(row[3]);
+  const end = bdoDateKey_(row[4]) || start;
+  if (!type || !start || !end || end < start) return null;
+  return {
+    type: type,
+    note: String(row[2] || '').trim().slice(0, 160),
+    start: start,
+    end: end,
+    by: String(row[5] || ''),
+    byName: String(row[6] || ''),
+    ts: Number(row[7]) || 0
+  };
+}
+
+function bdoStatusMap_() {
+  const map = {};
+  const sheet = ss_().getSheetByName('BdoStatus');
+  if (!sheet) return map;
+  const rows = sheet.getDataRange().getValues().slice(1);
+  rows.forEach(r => {
+    const key = String(r[0] || '').trim().toLowerCase();
+    if (!key) return;
+    const status = bdoStatusFromRow_(r);
+    if (status) map[key] = status;
+  });
+  return map;
+}
+
+function bdoStatusFor_(username) {
+  const key = String(username || '').trim().toLowerCase();
+  if (!key) return null;
+  return bdoStatusMap_()[key] || null;
+}
+
+function bdoStatusCanManage_(ctx) {
+  return !!ctx && (
+    ctx.rootOrKepala ||
+    ctx.role == 'BM' ||
+    ctx.role == 'DM'
+  );
+}
+
+function bdoStatusTarget_(ctx, username) {
+  const target = findUser_(username);
+  if (!target) return { err: 'Akun BDO tidak ditemukan atau tidak aktif' };
+  const role = effectiveRoleOfRow_(target);
+  if (role != 'BDO' && role != 'SALES') {
+    return { err: 'Akun BDO tidak ditemukan atau tidak aktif' };
+  }
+  if (!ctx.rootOrKepala && !accountInTeam_(ctx.account, target)) {
+    return { err: 'Akun ini bukan anggota tim Anda' };
+  }
+  return { target: target };
+}
+
+function setBdoStatus(t, username, type, note, startDate, endDate) {
+  const ctx = callerContext_(t);
+  if (!ctx) return { err: 'AUTH' };
+  if (!bdoStatusCanManage_(ctx)) {
+    return { err: 'Hanya BM/DM/Kepala Cabang yang dapat menandai status BDO' };
+  }
+
+  username = String(username || '').trim();
+  if (!username) return { err: 'Username BDO tidak valid' };
+
+  type = bdoStatusType_(type);
+  if (!type) return { err: 'Status harus sakit atau izin' };
+
+  const today = Utilities.formatDate(
+    new Date(),
+    Session.getScriptTimeZone(),
+    'yyyy-MM-dd'
+  );
+  const start = startDate ? bdoDateKey_(startDate) : today;
+  if (!start) return { err: 'Tanggal mulai tidak valid' };
+  const end = endDate ? bdoDateKey_(endDate) : start;
+  if (!end) return { err: 'Tanggal selesai tidak valid' };
+  if (end < start) {
+    return { err: 'Tanggal selesai tidak boleh sebelum tanggal mulai' };
+  }
+
+  note = String(note || '').trim().replace(/\s+/g, ' ').slice(0, 160);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const found = bdoStatusTarget_(ctx, username);
+    if (found.err) return { err: found.err };
+    const target = found.target;
+
+    const row = [
+      String(target[0]),
+      type,
+      note,
+      start,
+      end,
+      ctx.username,
+      String(ctx.account[2] || ctx.username),
+      Date.now()
+    ];
+    const sheet = bdoStatusSheet_();
+    const values = sheet.getDataRange().getValues();
+    const key = String(target[0]).toLowerCase();
+    let updated = false;
+    for (let i = values.length - 1; i >= 1; i--) {
+      if (String(values[i][0] || '').trim().toLowerCase() != key) continue;
+      if (!updated) {
+        sheet.getRange(i + 1, 1, 1, BDO_STATUS_HEADERS.length).setValues([row]);
+        updated = true;
+      } else {
+        sheet.deleteRow(i + 1);
+      }
+    }
+    if (!updated) sheet.appendRow(row);
+
+    return { ok: 1, status: bdoStatusFromRow_(row) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function clearBdoStatus(t, username) {
+  const ctx = callerContext_(t);
+  if (!ctx) return { err: 'AUTH' };
+  if (!bdoStatusCanManage_(ctx)) {
+    return { err: 'Hanya BM/DM/Kepala Cabang yang dapat mengubah status BDO' };
+  }
+
+  username = String(username || '').trim();
+  if (!username) return { err: 'Username BDO tidak valid' };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const found = bdoStatusTarget_(ctx, username);
+    if (found.err) return { err: found.err };
+    const target = found.target;
+
+    const sheet = ss_().getSheetByName('BdoStatus');
+    if (!sheet) return { ok: 1 };
+    const values = sheet.getDataRange().getValues();
+    const key = String(target[0]).toLowerCase();
+    for (let i = values.length - 1; i >= 1; i--) {
+      if (String(values[i][0] || '').trim().toLowerCase() == key) {
+        sheet.deleteRow(i + 1);
+      }
+    }
+    return { ok: 1 };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+
+// ============================================================
 // DASHBOARD BM / DM
 // ============================================================
 
@@ -1248,6 +1448,8 @@ function dashboardDM(t) {
   // BM dan DM menggunakan dashboard yang sama.
   // Yang ditampilkan adalah akun aktif BDO/Sales.
 
+  const statusMap = bdoStatusMap_();
+
   const rows = users_()
     .getDataRange()
     .getValues()
@@ -1281,6 +1483,7 @@ function dashboardDM(t) {
         nama: r[2],
         role: effectiveRoleOfRow_(r),
         team: teamOfRow_(r),
+        leave: statusMap[String(r[0] || '').trim().toLowerCase()] || null,
         state: {
           target: targetOverride === null ? (s.target || 10) : Number(targetOverride),
           leads: s.leads || [],
@@ -1321,6 +1524,8 @@ function teamActivityMonitor(t) {
       if (!key) return;
       (ch[key] = ch[key] || []).push(r);
     });
+
+  const statusMap = bdoStatusMap_();
 
   const rows = users_()
     .getDataRange()
@@ -1374,6 +1579,7 @@ function teamActivityMonitor(t) {
         nama: String(r[2] || r[0] || ''),
         role: effectiveRoleOfRow_(r),
         team: teamOfRow_(r),
+        leave: statusMap[key] || null,
         acts: timestamps,
         oldest: oldest
       };
@@ -1951,6 +2157,20 @@ function deleteUser(t, username) {
     for (let i = locationRows.length - 1; i >= 1; i--) {
       if (String(locationRows[i][0] || '').toLowerCase() == targetUsername) {
         locationSheet.deleteRow(i + 1);
+      }
+    }
+
+    // ========================================================
+    // HAPUS STATUS SAKIT / IZIN
+    // ========================================================
+
+    const statusSheet = ss_().getSheetByName('BdoStatus');
+    if (statusSheet) {
+      const statusRows = statusSheet.getDataRange().getValues();
+      for (let i = statusRows.length - 1; i >= 1; i--) {
+        if (String(statusRows[i][0] || '').toLowerCase() == targetUsername) {
+          statusSheet.deleteRow(i + 1);
+        }
       }
     }
 

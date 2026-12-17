@@ -1661,3 +1661,15 @@ Di frontend (`index.html` dan `database.html`), Kepala Cabang diarahkan ke tampi
 - Sebagai pengaman tambahan, akun Kepala Cabang dapat dikenali dari nama/username melalui Script Property `TEAM_KEPALA_CABANG_USERS` (pisahkan dengan koma). Jika properti belum diisi, default-nya mengenali `lili`, `liliurianto`, dan `lili urianto` sebagai Kepala Cabang meskipun sel role di sheet belum ditulis `KEPALA_CABANG`.
 - Field `role` ikut dikirim pada respons `dashboardDM` dan `teamActivityMonitor`, dan frontend menyaring ulang baris manajemen/akun Kepala Cabang sebagai lapisan pengaman. Jadi meskipun backend belum di-deploy ulang, akun Kepala Cabang tetap tersaring dari daftar dashboard, aktivitas tim, lokasi, lead, dan feed aktivitas di perangkat yang sudah memuat frontend terbaru.
 - Versi API terbaru: `2026-12-17-kepala-cabang-dari-aktivitas-2`. Tidak ada perubahan skema sheet; Apps Script perlu di-deploy ulang sebagai versi baru.
+
+## 18. Tanda sakit / izin BDO dari dashboard DM
+
+- Endpoint baru `setBdoStatus(t, username, type, note, startDate, endDate)` dan `clearBdoStatus(t, username)` untuk BM/DM/Kepala Cabang (dan owner). Hanya akun BDO/Sales aktif di tim yang boleh ditandai (Kepala Cabang/owner dapat lintas tim). `type` hanya `sakit` atau `izin`; tanggal divalidasi `YYYY-MM-DD`; tanggal selesai default sama dengan tanggal mulai.
+- Status disimpan di sheet `BdoStatus` (dibuat otomatis) dengan kolom `username, type, note, start, end, by, byName, ts`, satu baris per BDO. `dashboardDM` dan `teamActivityMonitor` mengirim field `leave`; `loadState` juga mengirim `leave` untuk akun BDO/Sales agar bisa menampilkan pemberitahuan di beranda.
+- DM/BM/Kepala Cabang dapat:
+  - menandai cepat **Sakit** atau **Izin** (berlaku hari ini) dari kartu BDO di tab **Tim**;
+  - mengisi catatan opsional dan tanggal **Sampai tanggal** di halaman detail BDO;
+  - menekan **Aktif kembali** / **Hapus status** untuk mencabut tanda.
+- BDO yang ditandai sakit/izin hari ini tidak masuk hitungan **“Tidak ada aktivitas hari ini”** di Dashboard Tim, Kinerja Sales, halaman detail BDO, Pantau Aktivitas Tim, maupun filter tanggal di tab Aktivitas. Kartu dan namanya memakai badge **Sakit** (kuning) atau **Izin** (biru), bukan merah. Tanggal dalam rentang sakit/izin juga ditampilkan sebagai chip tersendiri di Pantau Aktivitas Tim dan tidak dihitung sebagai hari tanpa aktivitas.
+- Status otomatis tidak aktif setelah tanggal selesai; tidak mengubah data aktivitas/lead dan tidak memengaruhi target. Ekspor rekap tim menambahkan kolom **Status hari ini**.
+- Versi API terbaru: `2026-12-17-status-sakit-izin-bdo`. Sheet `BdoStatus` dibuat otomatis saat pertama dipakai; Apps Script perlu di-deploy ulang sebagai versi baru.

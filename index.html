@@ -3345,6 +3345,113 @@ font-weight:700;
 white-space:nowrap
 }
 
+.bdo-leave-badge{
+display:inline-flex;
+align-items:center;
+gap:4px;
+margin-left:6px;
+padding:2px 8px;
+border-radius:999px;
+font-size:10px;
+font-weight:800;
+letter-spacing:.02em;
+white-space:nowrap
+}
+
+.bdo-leave-badge.bdo-leave-sakit{
+background:#fff4e5;
+border:1px solid #fdb022;
+color:#b54708
+}
+
+.bdo-leave-badge.bdo-leave-izin{
+background:#eef4ff;
+border:1px solid #84adff;
+color:#175cd3
+}
+
+.bdo-leave-card{
+border-left:4px solid #f79009!important
+}
+
+.bdo-leave-line{
+margin-top:4px;
+color:#b54708;
+font-size:12px;
+font-weight:700
+}
+
+.bdo-leave-item{
+display:flex;
+align-items:center;
+justify-content:space-between;
+gap:10px;
+flex-wrap:wrap;
+padding:8px 10px;
+border-radius:12px;
+background:#fffaeb;
+border:1px solid #fedf89
+}
+
+.bdo-leave-dates{
+display:flex;
+flex-wrap:wrap;
+gap:6px;
+margin-top:6px
+}
+
+.bdo-leave-date{
+display:inline-flex;
+align-items:center;
+padding:3px 8px;
+border-radius:999px;
+background:#fffaeb;
+border:1px solid #fedf89;
+color:#b54708;
+font-size:11px;
+font-weight:700;
+white-space:nowrap
+}
+
+.bdo-leave-date.izin{
+background:#eef4ff;
+border-color:#b2ddff;
+color:#175cd3
+}
+
+.bdo-leave-banner.izin{
+border-left:4px solid #2e90fa!important;
+background:#f5f8ff
+}
+
+.bdo-leave-banner.sakit{
+border-left:4px solid #f79009!important;
+background:#fffcf5
+}
+
+.bdo-quick-status{
+display:flex;
+gap:6px;
+flex-wrap:wrap;
+margin-top:10px;
+padding-top:8px;
+border-top:1px dashed var(--line)
+}
+
+.bdo-status-actions{
+display:flex;
+gap:6px;
+flex-wrap:wrap;
+margin-top:10px
+}
+
+.bdo-quick-status .btn,
+.bdo-status-actions .btn{
+flex:none;
+padding:6px 10px;
+font-size:11px
+}
+
 .team-monitor-days{
 margin-top:8px;
 padding-top:8px;
@@ -3572,6 +3679,7 @@ per='hari',
 USER='',
 TEAM_NAME='TPFX',
 TEAM_ROOT=false,
+MY_LEAVE=null,
 FEED=[],
 FEED_LOCAL_ECHOES=[],
 FEED_TEXT='',
@@ -3723,6 +3831,62 @@ if(!item)return false;
 const role=normalizeRole(item[roleKey||'role']||'BDO');
 if(['BM','DM','KEPALA_CABANG'].includes(role))return true;
 return isKepalaCabangIdentity(item[userKey||'user'],item[nameKey||'nama']);
+}
+
+function normalizeLeave(leave){
+if(!leave||typeof leave!='object')return null;
+const type=String(leave.type||'').trim().toLowerCase();
+if(!['sakit','izin'].includes(type))return null;
+const start=String(leave.start||'').trim();
+const rawEnd=String(leave.end||start).trim();
+if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(rawEnd))return null;
+const end=rawEnd<start?start:rawEnd;
+return{
+type,
+note:String(leave.note||'').trim(),
+start,
+end,
+by:String(leave.by||''),
+byName:String(leave.byName||''),
+ts:Number(leave.ts)||0
+};
+}
+
+function leaveLabel(type){
+return String(type||'').toLowerCase()=='izin'?'Izin':'Sakit';
+}
+
+function leaveActiveOn(leave,dateKey){
+const l=normalizeLeave(leave);
+if(!l||!dateKey)return false;
+return dateKey>=l.start&&dateKey<=l.end;
+}
+
+function leaveBadgeHtml(leave,dateKey){
+const l=normalizeLeave(leave);
+if(!l||!leaveActiveOn(l,dateKey))return '';
+const cls=l.type=='izin'?'bdo-leave-izin':'bdo-leave-sakit';
+const note=l.note?` title="${esc(l.note)}"`:'';
+return `<span class="bdo-leave-badge ${cls}"${note}>${esc(leaveLabel(l.type))}</span>`;
+}
+
+function leaveMetaText(leave,dateKey){
+const l=normalizeLeave(leave);
+if(!l||!leaveActiveOn(l,dateKey))return '';
+const range=l.start==l.end?fmt(l.start):fmt(l.start)+' s.d. '+fmt(l.end);
+return leaveLabel(l.type)+' • '+range+(l.note?' • '+l.note:'');
+}
+
+function myLeaveBannerHtml(){
+const leave=normalizeLeave(MY_LEAVE);
+if(!leave||!leaveActiveOn(leave,iso(0)))return '';
+const cls=leave.type=='izin'?'izin':'sakit';
+const range=leave.start==leave.end?fmt(leave.start):fmt(leave.start)+' s.d. '+fmt(leave.end);
+const note=leave.note?' • '+leave.note:'';
+return `<div class="card bdo-leave-banner ${cls}" style="margin-top:12px">
+<b>Status Anda hari ini: ${esc(leaveLabel(leave.type))}</b>
+<div class="bdo-leave-line" style="color:inherit;margin-top:4px">Anda ditandai ${esc(leaveLabel(leave.type).toLowerCase())} oleh ${esc(leave.byName||leave.by||'manajemen')} (${esc(range)}${esc(note)}).</div>
+</div>`;
 }
 
 // Kepala Cabang memakai menu manager yang sama dengan BM/DM, tetapi melihat
@@ -4080,6 +4244,7 @@ ROLE=
 normalizeRole(r.role || 'BDO');
 TEAM_NAME=String(r.team||'TPFX');
 TEAM_ROOT=!!r.root;
+MY_LEAVE=normalizeLeave(r.leave);
 PROFILE_PHOTO=String(r.photoUrl||'');
 PROFILE_BIO=String(r.bio||'');
 PROFILE_WA=String(r.wa||'');
@@ -4455,6 +4620,7 @@ PROFILE_PHOTO='';
 PROFILE_PHOTO_DRAFT='';
 PROFILE_BIO='';
 PROFILE_WA='';
+MY_LEAVE=null;
 STORIES=[];
 SIGNAL_CURSOR=0;
 closeStoryViewer();
@@ -9878,6 +10044,8 @@ year:'numeric'
 </div>
 </div>
 
+${myLeaveBannerHtml()}
+
 <div class="card home-progress" style="margin-top:14px">
 
 <div class="mut">
@@ -10520,23 +10688,29 @@ if(tab=='activity')render();
 function teamMonitorCard(item,days){
 const row=item.row||{};
 const idleToday=item.idleToday;
+const leaveToday=item.leaveToday;
+const leave=normalizeLeave(row.leave);
+const today=iso(0);
 const isMe=String(row.user||'').toLowerCase()==String(USER||'').toLowerCase();
 const teamPrefix=showsAllTeams()&&row.team?esc(row.team)+' · ':'';
-return `<div class="card${idleToday?' bdo-idle-card':''}" style="margin-top:8px">
+const cardClass=idleToday?' bdo-idle-card':leaveToday?' bdo-leave-card':'';
+return `<div class="card${cardClass}" style="margin-top:8px">
 <div class="row sp">
 <div class="bdo-name-wrap">
 <b class="${idleToday?'bdo-idle-name':''}">${esc(row.nama||row.user||'BDO')}</b>
 ${isMe?'<span class="mut">(Anda)</span>':''}
+${leaveToday?leaveBadgeHtml(leave,today):''}
 ${idleToday?'<span class="bdo-idle-badge">⛔ Tidak ada aktivitas hari ini</span>':''}
 </div>
 <span class="mut">${teamPrefix}${item.todayCount} aktivitas hari ini</span>
 </div>
-${idleToday?`<div class="bdo-idle-line">${esc(idleDaysText(item.idleDays))}</div>`:''}
+${leaveToday?`<div class="bdo-leave-line">${esc(leaveMetaText(leave,today))}</div>`:idleToday?`<div class="bdo-idle-line">${esc(idleDaysText(item.idleDays))}</div>`:''}
 <div class="team-monitor-days">
 <div class="mut">Tanpa aktivitas ${days} hari terakhir (aktif ${item.activeDays}/${days} hari):</div>
 ${item.noDays.length
 ?`<div class="bdo-idle-dates">${[...item.noDays].reverse().map(d=>`<span class="bdo-idle-date">${esc(monitorShortDate(d))}</span>`).join('')}</div>`
-:'<div class="bdo-idle-line" style="color:var(--deal)">Aktif setiap hari dalam periode ini.</div>'}
+:`<div class="bdo-idle-line" style="color:var(--deal)">${item.leaveDays.length?'Tidak ada hari tanpa aktivitas di luar sakit/izin.':'Aktif setiap hari dalam periode ini.'}</div>`}
+${item.leaveDays.length?`<div class="bdo-leave-dates">${[...item.leaveDays].reverse().map(d=>`<span class="bdo-leave-date ${leave&&leave.type=='izin'?'izin':''}">${esc(monitorShortDate(d))} · ${esc(leaveLabel(leave&&leave.type))}</span>`).join('')}</div>`:''}
 </div>
 </div>`;
 }
@@ -10553,29 +10727,37 @@ const acts=Array.isArray(row.acts)
 :[];
 const daySet=new Set(acts.map(ts=>lday(new Date(ts))));
 const todayCount=acts.filter(ts=>lday(new Date(ts))==today).length;
-const idleToday=todayCount==0;
+const leave=normalizeLeave(row.leave);
+const leaveToday=leaveActiveOn(leave,today);
+const idleToday=todayCount==0&&!leaveToday;
 const actObjs=acts.map(ts=>({ts}));
 const idleDays=idleDaysForActs(
 actObjs,
 row.oldest?[{c:Number(row.oldest)}]:[]
 );
-const noDays=dateKeys.filter(d=>!daySet.has(d));
+const leaveDays=dateKeys.filter(d=>leaveActiveOn(leave,d));
+const noDays=dateKeys.filter(d=>!daySet.has(d)&&!leaveActiveOn(leave,d));
 return {
 row,
+leave,
+leaveToday,
 idleToday,
 idleDays,
 todayCount,
 noDays,
-activeDays:days-noDays.length
+leaveDays,
+activeDays:days-noDays.length-leaveDays.length
 };
 });
 items.sort(
 (a,b)=>
 Number(b.idleToday)-Number(a.idleToday)||
+Number(b.leaveToday)-Number(a.leaveToday)||
 b.idleDays-a.idleDays||
 String(a.row.nama||'').localeCompare(String(b.row.nama||''),'id')
 );
 const idleCount=items.filter(x=>x.idleToday).length;
+const leaveCount=items.filter(x=>x.leaveToday).length;
 const scope=showsAllTeams()?'semua tim':esc(TEAM_NAME);
 const header=`<div class="card" style="margin-top:14px">
 <div class="row sp">
@@ -10595,9 +10777,12 @@ return `<div id="teamMonitorSection">${header}<div class="card empty" style="mar
 if(TEAM_MONITOR_ERROR&&!TEAM_MONITOR.length){
 return `<div id="teamMonitorSection">${header}<div class="card empty" style="margin-top:10px">Gagal memuat aktivitas tim: ${esc(TEAM_MONITOR_ERROR)}<div><button class="btn" style="margin-top:10px" onclick="loadTeamActivityMonitor()">Coba lagi</button></div></div></div>`;
 }
+const summaryTitle=idleCount
+?`⛔ ${idleCount} BDO tidak ada aktivitas hari ini`
+:(leaveCount?'✅ Semua BDO aktif atau ditandai sakit/izin hari ini':'✅ Semua BDO memiliki aktivitas hari ini');
 const summary=`<div class="card${idleCount?' bdo-idle-card':''}" style="margin-top:10px">
-<b>${idleCount?'⛔ '+idleCount+' BDO tidak ada aktivitas hari ini':'✅ Semua BDO memiliki aktivitas hari ini'}</b>
-<div class="mut">${items.length} BDO/Sales aktif di ${scope}${TEAM_MONITOR_TS?' · diperbarui '+new Date(TEAM_MONITOR_TS).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}):''}</div>
+<b>${summaryTitle}</b>
+<div class="mut">${items.length} BDO/Sales aktif di ${scope}${leaveCount?` · ${leaveCount} sakit/izin`:''}${TEAM_MONITOR_TS?' · diperbarui '+new Date(TEAM_MONITOR_TS).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}):''}</div>
 </div>`;
 const list=items.length
 ?items.map(item=>teamMonitorCard(item,days)).join('')
@@ -10676,6 +10861,8 @@ return`
 <h1>
 Activity
 </h1>
+
+${myLeaveBannerHtml()}
 
 ${teamMonitorHtml()}
 
@@ -12681,6 +12868,12 @@ lday(
 new Date(sn)
 );
 
+const leave=
+normalizeLeave(m.leave);
+
+const leaveToday=
+leaveActiveOn(leave,td);
+
 
 return{
 
@@ -12689,6 +12882,10 @@ m,
 L,
 
 A,
+
+leave,
+
+leaveToday,
 
 tg:
 m.state.target||10,
@@ -12902,14 +13099,17 @@ dmDays()
 )*
 100
 );
+const today=iso(0);
+const onLeave=!!x.leaveToday;
 const idle=
-x.idleDays>0;
+!onLeave&&x.idleDays>0;
+const cardClass=idle?' bdo-idle-card':onLeave?' bdo-leave-card':'';
 
 
 return`
 
 <div
-class="card${idle?' bdo-idle-card':''}"
+class="card${cardClass}"
 style="margin-bottom:8px"
 role="button"
 tabindex="0"
@@ -12922,6 +13122,7 @@ onclick="dmOpen('${esc(x.m.user)}')"
 <b class="${idle?'bdo-idle-name':''}">
 ${esc(x.m.nama)}
 </b>
+${onLeave?leaveBadgeHtml(x.leave,today):''}
 ${idle?'<span class="bdo-idle-badge">⛔ Tidak ada aktivitas hari ini</span>':''}
 </div>
 
@@ -12931,7 +13132,7 @@ ${showsAllTeams()&&x.m.team?esc(x.m.team)+' · ':''}${x.act} activity
 
 </div>
 
-${idle?`<div class="bdo-idle-line">${esc(idleDaysText(x.idleDays))}</div>`:''}
+${onLeave?`<div class="bdo-leave-line">${esc(leaveMetaText(x.leave,today))}</div>`:idle?`<div class="bdo-idle-line">${esc(idleDaysText(x.idleDays))}</div>`:''}
 
 <div
 class="prog"
@@ -12958,6 +13159,13 @@ FU tertunda ·
 ${x.dep}
 deposit
 
+</div>
+
+<div class="bdo-quick-status">
+${onLeave
+?`<button class="btn sec" type="button" data-username="${esc(x.m.user)}" onclick="event.preventDefault();event.stopPropagation();clearBdoStatusUi(this.dataset.username)">Aktif kembali</button>`
+:`<button class="btn sec" type="button" data-username="${esc(x.m.user)}" onclick="event.preventDefault();event.stopPropagation();markBdoStatusQuick(this.dataset.username,'sakit')">Sakit</button>
+<button class="btn sec" type="button" data-username="${esc(x.m.user)}" onclick="event.preventDefault();event.stopPropagation();markBdoStatusQuick(this.dataset.username,'izin')">Izin</button>`}
 </div>
 
 </div>`;
@@ -12998,6 +13206,72 @@ scrollTo(
 };
 
 
+function findTeamMember(username){
+const key=String(username||'').toLowerCase();
+return TEAM.find(item=>String(item.m&&item.m.user||'').toLowerCase()==key)||null;
+}
+
+async function markBdoStatusQuick(username,type){
+await saveBdoStatusRequest(username,type,'',iso(0),iso(0));
+}
+
+async function saveBdoStatus(username,type){
+const endEl=$('#bdoStatusEnd');
+const noteEl=$('#bdoStatusNote');
+const end=endEl&&endEl.value?endEl.value:iso(0);
+if(end<iso(0)){
+toast('Tanggal selesai tidak boleh sebelum hari ini');
+return;
+}
+const member=findTeamMember(username);
+const current=member?normalizeLeave(member.m.leave):null;
+const start=current&&current.type==String(type||'').toLowerCase()&&leaveActiveOn(current,iso(0))
+?current.start
+:iso(0);
+await saveBdoStatusRequest(username,type,noteEl?noteEl.value:'',start,end);
+}
+
+async function saveBdoStatusRequest(username,type,note,start,end){
+const member=findTeamMember(username);
+const name=member?member.m.nama:username;
+try{
+const r=await rpc('setBdoStatus',TOK,username,type,note,start,end);
+if(!r||typeof r!='object')throw new Error('Format respons setBdoStatus tidak valid.');
+if(r.err){
+if(r.err=='AUTH'){logout();return;}
+throw new Error(typeof r.err=='string'?r.err:'Status BDO gagal disimpan');
+}
+if(r.ok!==1)throw new Error('Apps Script belum mengonfirmasi status BDO.');
+if(member)member.m.leave=r.status||null;
+render();
+toast((name||username)+' ditandai '+leaveLabel(type));
+}catch(e){
+if(isAuthError(e)){logout('Sesi login berakhir. Silakan login kembali.');return;}
+toast('Status BDO gagal disimpan: '+String((e&&e.message)||e));
+}
+}
+
+async function clearBdoStatusUi(username){
+const member=findTeamMember(username);
+const name=member?member.m.nama:username;
+try{
+const r=await rpc('clearBdoStatus',TOK,username);
+if(!r||typeof r!='object')throw new Error('Format respons clearBdoStatus tidak valid.');
+if(r.err){
+if(r.err=='AUTH'){logout();return;}
+throw new Error(typeof r.err=='string'?r.err:'Status BDO gagal dihapus');
+}
+if(r.ok!==1)throw new Error('Apps Script belum mengonfirmasi hapus status BDO.');
+if(member)member.m.leave=null;
+render();
+toast('Status sakit/izin '+(name||username)+' dihapus');
+}catch(e){
+if(isAuthError(e)){logout('Sesi login berakhir. Silakan login kembali.');return;}
+toast('Status BDO gagal dihapus: '+String((e&&e.message)||e));
+}
+}
+
+
 // ============================================================
 // MANAGER DASHBOARD
 // ============================================================
@@ -13034,7 +13308,12 @@ allL.length
 
 const idle=
 T.filter(
-x=>x.today==0
+x=>x.today==0&&!x.leaveToday
+);
+
+const onLeave=
+T.filter(
+x=>x.leaveToday
 );
 
 
@@ -13187,6 +13466,31 @@ x=>`<div class="bdo-idle-item">
 :''
 }
 
+${
+onLeave.length
+?`<div
+class="card bdo-leave-card"
+style="margin-top:10px"
+>
+<b>
+Sakit / izin hari ini (${onLeave.length})
+</b>
+<div class="bdo-idle-list">
+${[...onLeave]
+.sort((a,b)=>String(a.m.nama||'').localeCompare(String(b.m.nama||''),'id'))
+.map(x=>`<div class="bdo-leave-item">
+<span><b>${esc(x.m.nama)}</b>${leaveBadgeHtml(x.leave,iso(0))}</span>
+<span class="row" style="gap:8px;flex-wrap:wrap;justify-content:flex-end">
+<span class="bdo-leave-line" style="margin-top:0">${esc(leaveMetaText(x.leave,iso(0)))}</span>
+<button class="btn sec" type="button" data-username="${esc(x.m.user)}" onclick="clearBdoStatusUi(this.dataset.username)">Aktif kembali</button>
+</span>
+</div>`)
+.join('')}
+</div>
+</div>`
+:''
+}
+
 
 <h2>
 Kinerja Sales (${dmPer} ini)
@@ -13300,7 +13604,7 @@ ${perChips()}
 <button class="btn sec" onclick="exportTeamSummary('xlsx')">Ekspor rekap Excel</button>
 </div>
 
-<div class="mut" style="margin-bottom:10px">Pilih BDO untuk melihat kinerja, mengubah target aktivitas, atau reset password.</div>
+<div class="mut" style="margin-bottom:10px">Pilih BDO untuk melihat kinerja, menandai sakit/izin, mengubah target aktivitas, atau reset password.</div>
 
 ${
 T.length
@@ -13338,6 +13642,13 @@ by:x.m.nama
 })
 );
 
+const today=iso(0);
+const leave=normalizeLeave(x.m.leave);
+const onLeaveToday=leaveActiveOn(leave,today);
+const idleNow=x.idleDays>0&&!onLeaveToday;
+const leaveEndValue=onLeaveToday&&leave?leave.end:today;
+const leaveNoteValue=onLeaveToday&&leave?leave.note:'';
+
 
 return`
 
@@ -13349,12 +13660,26 @@ onclick="dmU='all';render()"
 </button>
 
 <h1
-class="${x.idleDays>0?'bdo-idle-name':''}"
+class="${idleNow?'bdo-idle-name':''}"
 style="margin-top:12px"
 >
 ${esc(x.m.nama)}
 </h1>
-${x.idleDays>0?`<div class="bdo-name-wrap" style="margin-top:6px"><span class="bdo-idle-badge" style="margin-left:0">⛔ Tidak ada aktivitas hari ini</span><span class="bdo-idle-line" style="margin-top:0">${esc(idleDaysText(x.idleDays))}</span></div>`:''}
+${onLeaveToday?`<div class="bdo-name-wrap" style="margin-top:6px">${leaveBadgeHtml(leave,today)}<span class="bdo-leave-line" style="margin-top:0">${esc(leaveMetaText(leave,today))}</span></div>`:idleNow?`<div class="bdo-name-wrap" style="margin-top:6px"><span class="bdo-idle-badge" style="margin-left:0">⛔ Tidak ada aktivitas hari ini</span><span class="bdo-idle-line" style="margin-top:0">${esc(idleDaysText(x.idleDays))}</span></div>`:''}
+
+<div class="card${onLeaveToday?' bdo-leave-card':''}" style="margin-top:12px">
+<b>Status sakit / izin</b>
+${onLeaveToday&&leave?`<div class="bdo-leave-line" style="margin-top:6px">${esc(leaveMetaText(leave,today))}</div>`:'<div class="mut" style="margin-top:4px">Tandai jika BDO sedang sakit atau izin agar tidak dihitung sebagai tidak ada aktivitas.</div>'}
+<label style="margin-top:10px">Catatan (opsional)</label>
+<input id="bdoStatusNote" maxlength="160" value="${esc(leaveNoteValue)}" placeholder="Contoh: demam, izin keluarga">
+<label style="margin-top:8px">Sampai tanggal</label>
+<input id="bdoStatusEnd" type="date" min="${today}" value="${esc(leaveEndValue)}">
+<div class="bdo-status-actions">
+<button class="btn sec" type="button" onclick="saveBdoStatus('${esc(x.m.user)}','sakit')">Tandai Sakit</button>
+<button class="btn sec" type="button" onclick="saveBdoStatus('${esc(x.m.user)}','izin')">Tandai Izin</button>
+${onLeaveToday?`<button class="btn sec" type="button" onclick="clearBdoStatusUi('${esc(x.m.user)}')">Hapus status</button>`:''}
+</div>
+</div>
 
 <div class="card" style="margin-top:12px">
 <b>Target aktivitas per hari</b>
@@ -13537,9 +13862,10 @@ exportRows(format,'leads-tim-'+fileSlug(TEAM_NAME),'Leads Tim',rows);
 
 function exportTeamSummary(format){
 const rows=[[
-'Tim','BDO','Username','Target per hari','Aktivitas periode','Aktivitas hari ini','Lead baru','HOT','Deposit','Follow up tertunda','Total lead'
+'Tim','BDO','Username','Target per hari','Aktivitas periode','Aktivitas hari ini','Lead baru','HOT','Deposit','Follow up tertunda','Total lead','Status hari ini'
 ],...TEAM.map(tstat).map(x=>[
-TEAM_NAME,x.m.nama,x.m.user,x.tg,x.act,x.today,x.newL,x.hot,x.dep,x.fu,x.L.length
+TEAM_NAME,x.m.nama,x.m.user,x.tg,x.act,x.today,x.newL,x.hot,x.dep,x.fu,x.L.length,
+x.leaveToday?leaveLabel(x.leave.type)+(x.leave.note?' - '+x.leave.note:''):'Aktif'
 ])];
 exportRows(format,'rekap-tim-'+fileSlug(TEAM_NAME),'Rekap Tim',rows);
 }
@@ -13659,11 +13985,23 @@ const today=
 iso(0);
 const dateKey=
 dmActDate;
+const dateLeave=
+dateKey
+?T.filter(
+x=>
+leaveActiveOn(x.m.leave,dateKey) &&
+(
+dmU=='all' ||
+x.m.user==dmU
+)
+)
+:[];
 const dateIdle=
 dateKey
 ?T.filter(
 x=>
 !actsOnDate(x.A,dateKey) &&
+!leaveActiveOn(x.m.leave,dateKey) &&
 (
 dmU=='all' ||
 x.m.user==dmU
@@ -13727,7 +14065,12 @@ bukti screenshot
 
 ${dateKey?`<div class="card bdo-idle-card" style="margin-top:10px">
 <b>⛔ ${dateIdleTitle} (${dateIdle.length})</b>
-${dateIdle.length?`<div class="bdo-idle-list">${[...dateIdle].sort((a,b)=>b.idleDays-a.idleDays).map(x=>`<div class="bdo-idle-item"><span class="bdo-idle-name">${esc(x.m.nama)}</span><span class="bdo-idle-line">${dateKey==today?esc(idleDaysText(x.idleDays)):'Tidak ada aktivitas pada tanggal ini'}</span></div>`).join('')}</div>`:'<div class="mut" style="margin-top:6px">Semua BDO memiliki aktivitas pada tanggal ini.</div>'}
+${dateIdle.length?`<div class="bdo-idle-list">${[...dateIdle].sort((a,b)=>b.idleDays-a.idleDays).map(x=>`<div class="bdo-idle-item"><span class="bdo-idle-name">${esc(x.m.nama)}</span><span class="bdo-idle-line">${dateKey==today?esc(idleDaysText(x.idleDays)):'Tidak ada aktivitas pada tanggal ini'}</span></div>`).join('')}</div>`:`<div class="mut" style="margin-top:6px">${dateLeave.length?'Tidak ada BDO tanpa aktivitas di luar sakit/izin pada tanggal ini.':'Semua BDO memiliki aktivitas pada tanggal ini.'}</div>`}
+</div>`:''}
+
+${dateLeave.length?`<div class="card bdo-leave-card" style="margin-top:10px">
+<b>Sakit / izin pada tanggal ini (${dateLeave.length})</b>
+<div class="bdo-idle-list">${[...dateLeave].sort((a,b)=>String(a.m.nama||'').localeCompare(String(b.m.nama||''),'id')).map(x=>`<div class="bdo-leave-item"><span><b>${esc(x.m.nama)}</b>${leaveBadgeHtml(x.m.leave,dateKey)}</span><span class="bdo-leave-line" style="margin-top:0">${esc(leaveMetaText(x.m.leave,dateKey))}</span></div>`).join('')}</div>
 </div>`:''}
 
 
